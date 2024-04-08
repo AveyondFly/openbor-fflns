@@ -1,0 +1,9 @@
+*.o
+*.d
+*.Td
+OpenBOR.elf
+meta.xml
+engine/.vscode/*.log
+engine/releases/
+/build*/
+/.vscode
