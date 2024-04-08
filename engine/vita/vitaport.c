@@ -47,12 +47,12 @@ int main(int argc, char *argv[])
     packfile_mode(0);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
 
-    strcpy(rootDir, "ux0:/data/OpenBOR-fflns/");
-    strcpy(paksDir, "ux0:/data/OpenBOR-fflns/Paks");
-    strcpy(savesDir, "ux0:/data/OpenBOR-fflns/Saves");
-    strcpy(logsDir, "ux0:/data/OpenBOR-fflns/Logs");
-    strcpy(screenShotsDir, "ux0:/data/OpenBOR-fflns/ScreenShots");
-    strcpy(previewsDir, "ux0:/data/OpenBOR-fflns/Previews");
+    strcpy(rootDir, "ux0:/data/OpenBOR-FFLNS/");
+    strcpy(paksDir, "ux0:/data/OpenBOR-FFLNS/Paks");
+    strcpy(savesDir, "ux0:/data/OpenBOR-FFLNS/Saves");
+    strcpy(logsDir, "ux0:/data/OpenBOR-FFLNS/Logs");
+    strcpy(screenShotsDir, "ux0:/data/OpenBOR-FFLNS/ScreenShots");
+    strcpy(previewsDir, "ux0:/data/OpenBOR-FFLNS/Previews");
 
     dirExists("ux0:/data", 1);
     dirExists(rootDir, 1);

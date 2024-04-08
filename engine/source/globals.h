@@ -67,7 +67,9 @@
 /////////////////////////////////////////////////////////////////////////////
 
 #ifndef PP_TEST
+#ifndef NLOGFILE
 #define printf writeToLogFile
+#endif
 
 // redefine assert to write to the log file and exit nicely instead of aborting
 #undef assert

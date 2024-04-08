@@ -18,7 +18,7 @@ endif ()
 # setup toolchain
 include(Toolchain.cmake)
 
-project(OpenBOR)
+project(OpenBOR-FFLNS)
 
 ##############
 # COMMON

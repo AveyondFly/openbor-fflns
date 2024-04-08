@@ -14394,7 +14394,7 @@ HRESULT openbor_playwebm(ScriptVariant **varlist , ScriptVariant **pretvar, int 
         ScriptVariant_ChangeType(*pretvar, VT_INTEGER);
         (*pretvar)->lVal = (LONG)playwebm(StrCache_Get(varlist[0]->strVal), (int)temp);
     #else
-        printf("Skipping video %s; WebM playback not supported on this platform\n");
+        printf("Skipping video; WebM playback not supported on this platform\n");
         *pretvar = NULL;
     #endif
 
