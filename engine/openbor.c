@@ -29834,6 +29834,11 @@ int check_range_target_all(entity *ent, entity *target, e_animations animation_i
     // Get pointer to animation.
     animation = ent->modeldata.animation[animation_id];
 
+    if(!animation)
+    {
+        return 0;
+    }
+
     // Return result of individual axis range checks.
     return(check_range_target_base(ent, target, animation)
            && check_range_target_x(ent, target, animation)
