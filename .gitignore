@@ -7,3 +7,5 @@ engine/.vscode/*.log
 engine/releases/
 /build*/
 /.vscode
+tools/win-sdk/*
+!tools/win-sdk/win-sdk.*
