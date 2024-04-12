@@ -52,6 +52,7 @@ file(GLOB BOR_SRC
 set(BOR_CFLAGS
         -g -Wall -fsigned-char
         -fomit-frame-pointer
+        -D_FILE_OFFSET_BITS=64
         )
 
 set(BOR_LDFLAGS

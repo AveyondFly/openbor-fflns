@@ -49,6 +49,22 @@
 #pragma pack (1)
 #endif
 
+#if VITA
+// The newlib_vita lseek uses sceIoLseek32, which cannot handle files larger than 2GB. We need to use sceIoLseek.
+#include <psp2/io/fcntl.h>
+#undef O_RDONLY
+#define	O_RDONLY SCE_O_RDONLY
+#undef O_WRONLY
+#define	O_WRONLY SCE_O_WRONLY
+#undef O_RDWR
+#define	O_RDWR SCE_O_RDWR
+
+#define open sceIoOpen
+#define lseek sceIoLseek
+#define read sceIoRead
+#define write sceIoWrite
+#define close sceIoClose
+#endif
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -93,7 +109,7 @@ List *filenamelist = NULL;
 // This variables are only used for with Caching code
 //
 static int pakfd;
-static unsigned int paksize;
+static long long paksize;
 static unsigned int pak_vfdexists[MAXPACKHANDLES];
 static unsigned int pak_vfdstart[MAXPACKHANDLES];
 static unsigned int pak_vfdsize[MAXPACKHANDLES];
@@ -111,16 +127,16 @@ static unsigned char *pak_header;
 //
 typedef int (*OpenPackfile)(const char *, const char *);
 typedef int (*ReadPackfile)(int, void *, int);
-typedef int (*SeekPackfile)(int, int, int);
+typedef int (*SeekPackfile)(int, long long, int);
 typedef int (*ClosePackfile)(int);
 
 int openPackfile(const char *, const char *);
 int readPackfile(int, void *, int);
-int seekPackfile(int, int, int);
+int seekPackfile(int, long long, int);
 int closePackfile(int);
 int openPackfileCached(const char *, const char *);
 int readPackfileCached(int, void *, int);
-int seekPackfileCached(int, int, int);
+int seekPackfileCached(int, long long, int);
 int closePackfileCached(int);
 
 static OpenPackfile pOpenPackfile;
@@ -436,9 +452,9 @@ int openPackfile(const char *filename, const char *packfilename)
     packfilepointer[h] = 0;
 
     // Separate file present?
-    if((handle = open(filename, O_RDONLY | O_BINARY, 777)) != -1)
+    if((handle = open(filename, O_RDONLY | O_BINARY, 777)) >= 0)
     {
-        if((packfilesize[h] = lseek(handle, 0, SEEK_END)) == -1)
+        if((packfilesize[h] = lseek(handle, 0, SEEK_END)) < 0)
         {
 #ifdef VERBOSE
             printf ("err handles 1\n");
@@ -446,7 +462,7 @@ int openPackfile(const char *filename, const char *packfilename)
             close(handle);
             return -1;
         }
-        if(lseek(handle, 0, SEEK_SET) == -1)
+        if(lseek(handle, 0, SEEK_SET) < 0)
         {
 #ifdef VERBOSE
             printf ("err handles 2\n");
@@ -463,9 +479,9 @@ int openPackfile(const char *filename, const char *packfilename)
     fspath = casesearch(".", filename);
     if (fspath != NULL)
     {
-        if((handle = open(fspath, O_RDONLY | O_BINARY, 777)) != -1)
+        if((handle = open(fspath, O_RDONLY | O_BINARY, 777)) >= 0)
         {
-            if((packfilesize[h] = lseek(handle, 0, SEEK_END)) == -1)
+            if((packfilesize[h] = lseek(handle, 0, SEEK_END)) < 0)
             {
 #ifdef VERBOSE
                 printf ("err handles 3\n");
@@ -473,7 +489,7 @@ int openPackfile(const char *filename, const char *packfilename)
                 close(handle);
                 return -1;
             }
-            if(lseek(handle, 0, SEEK_SET) == -1)
+            if(lseek(handle, 0, SEEK_SET) < 0)
             {
 #ifdef VERBOSE
                 printf ("err handles 4\n");
@@ -493,7 +509,7 @@ int openPackfile(const char *filename, const char *packfilename)
 #endif
 
     // Try to open packfile
-    if((handle = open(packfilename, O_RDONLY | O_BINARY, 777)) == -1)
+    if((handle = open(packfilename, O_RDONLY | O_BINARY, 777)) < 0)
     {
 #ifdef VERBOSE
         printf ("perm err\n");
@@ -523,7 +539,7 @@ int openPackfile(const char *filename, const char *packfilename)
     }
 
     // Seek to position of headerstart indicator
-    if(lseek(handle, -4, SEEK_END) == -1)
+    if(lseek(handle, -4, SEEK_END) < 0)
     {
 #ifdef VERBOSE
         printf ("seek failed\n");
@@ -544,7 +560,7 @@ int openPackfile(const char *filename, const char *packfilename)
     headerstart = SwapLSB32(headerstart);
 
     // Seek to headerstart
-    if(lseek(handle, headerstart, SEEK_SET) == -1)
+    if(lseek(handle, headerstart, SEEK_SET) < 0)
     {
 #ifdef VERBOSE
         printf ("err headerstart 1\n");
@@ -570,7 +586,7 @@ int openPackfile(const char *filename, const char *packfilename)
             return h;
         }
         p += pn.pns_len;
-        if(lseek(handle, p, SEEK_SET) == -1)
+        if(lseek(handle, p, SEEK_SET) < 0)
         {
 #ifdef VERBOSE
             printf ("err seek handles\n");
@@ -949,15 +965,15 @@ int closePackfileCached(int handle)
 
 /////////////////////////////////////////////////////////////////////////////
 
-int seekpackfile(int handle, int offset, int whence)
+int seekpackfile(int handle, long long offset, int whence)
 {
     return pSeekPackfile(handle, offset, whence);
 }
 
-int seekPackfile(int handle, int offset, int whence)
+int seekPackfile(int handle, long long offset, int whence)
 {
     int realhandle;
-    int desiredoffs;
+    long long desiredoffs;
 
     if(handle < 0 || handle >= MAXPACKHANDLES)
     {
@@ -1011,7 +1027,7 @@ int seekPackfile(int handle, int offset, int whence)
         return -1;
     }
     desiredoffs -= packfilepointer[handle];
-    if((lseek(realhandle, desiredoffs, SEEK_CUR)) == -1)
+    if((lseek(realhandle, desiredoffs, SEEK_CUR)) < 0)
     {
         return -1;
     }
@@ -1019,7 +1035,7 @@ int seekPackfile(int handle, int offset, int whence)
     return packfilepointer[handle];
 }
 
-int seekPackfileCached(int handle, int offset, int whence)
+int seekPackfileCached(int handle, long long offset, int whence)
 {
     if(!pak_isvalidhandle(handle))
     {
@@ -1254,7 +1270,12 @@ int pak_init()
             return 0;
         }
 
-        paksize = lseek(pakfd, 0, SEEK_END);
+        if((paksize = lseek(pakfd, 0, SEEK_END)) < 0)
+        {
+            printf("error size %s (%lld) - could not get the pak size.\n%s\n", packfile, paksize, strerror(errno));
+            close(pakfd);
+            return 0;
+        }
 
 #ifdef DC
     }
@@ -1301,8 +1322,8 @@ int pak_init()
     pak_headersize = paksize - pak_headerstart;
     {
         // let's cache it on CD sector boundaries
-        int pak_cdheaderstart = pak_headerstart & (~0x7FF);
-        int pak_cdheadersize = ((paksize - pak_cdheaderstart) + 0x7FF) & (~0x7FF);
+        unsigned int pak_cdheaderstart = pak_headerstart & (~0x7FF);
+        unsigned int pak_cdheadersize = ((paksize - pak_cdheaderstart) + 0x7FF) & (~0x7FF);
         if(pak_cdheadersize > 524288)
         {
             // Original value was 262144, which has been doubled.
@@ -1396,10 +1417,11 @@ void packfile_get_titlename(char In[MAX_FILENAME_LEN], char Out[MAX_FILENAME_LEN
 void packfile_music_read(fileliststruct *filelist, int dListTotal)
 {
     pnamestruct pn;
-    FILE *fd;
+    int fd;
     int len, i;
     unsigned int off;
-    char pack[4], *p = NULL;
+    unsigned int magic, version;
+    char *p = NULL;
     for(i = 0; i < dListTotal; i++)
     {
         getBasePath(packfile, filelist[i].filename, 1);
@@ -1407,28 +1429,32 @@ void packfile_music_read(fileliststruct *filelist, int dListTotal)
         {
             memset(filelist[i].bgmTracks, 0, MAX_TRACKS * sizeof(unsigned int));
             filelist[i].nTracks = 0;
-            fd = fopen(packfile, "rb");
-            if(fd == NULL)
+            fd = open(packfile, O_RDONLY | O_BINARY, 777);
+            if(fd < 0)
             {
                 continue;
             }
-            if(!fread(pack, 4, 1, fd))
+            if(read(fd, &magic, 4) != 4 || magic != SwapLSB32(PACKMAGIC))
             {
                 goto closepak;
             }
-            if(fseek(fd, -4, SEEK_END) < 0)
+            if(read(fd, &version, 4) != 4 || version != SwapLSB32(PACKVERSION))
             {
                 goto closepak;
             }
-            if(!fread(&off, 4, 1, fd))
+            if(lseek(fd, -4, SEEK_END) < 0)
             {
                 goto closepak;
             }
-            if(fseek(fd, off, SEEK_SET) < 0)
+            if(read(fd, &off, 4) != 4)
             {
                 goto closepak;
             }
-            while((len = fread(&pn, 1, sizeof(pn), fd)) > 12)
+            if(lseek(fd, off, SEEK_SET) < 0)
+            {
+                goto closepak;
+            }
+            while((len = read(fd, &pn, sizeof(pn))) > 12)
             {
                 p = strrchr(pn.namebuf, '.');
                 if((p && (!stricmp(p, ".bor") || !stricmp(p, ".ogg"))) || (stristr(pn.namebuf, "music")))
@@ -1446,42 +1472,42 @@ void packfile_music_read(fileliststruct *filelist, int dListTotal)
                 }
 nextpak:
                 off += pn.pns_len;
-                if(fseek(fd, off, SEEK_SET) < 0)
+                if(lseek(fd, off, SEEK_SET) < 0)
                 {
                     goto closepak;
                 }
             }
 closepak:
-            fclose(fd);
+            close(fd);
         }
     }
 }
 
 /////////////////////////////////////////////////////////////////////////////
 
-int packfile_music_play(struct fileliststruct *filelist, FILE *bgmFile, int bgmLoop, int curPos, int scrPos)
+int packfile_music_play(fileliststruct *filelist, int bgmLoop, int curPos, int scrPos)
 {
     pnamestruct pn;
+    int fd;
     int len;
+    unsigned int off;
     getBasePath(packfile, filelist[curPos + scrPos].filename, 1);
-    if (bgmFile)
-    {
-        fclose(bgmFile);
-        bgmFile = NULL;
-    }
-    bgmFile = fopen(packfile, "rb");
-    if (!bgmFile)
+    fd = open(packfile, O_RDONLY | O_BINARY, 777);
+    if(fd < 0)
     {
         return 0;
     }
     if (stristr(packfile, ".pak"))
     {
-        if(fseek(bgmFile, filelist[curPos + scrPos].bgmTracks[filelist[curPos + scrPos].bgmTrack], SEEK_SET) < 0)
+        off = filelist[curPos + scrPos].bgmTracks[filelist[curPos + scrPos].bgmTrack];
+        if(lseek(fd, off, SEEK_SET) < 0)
         {
+            close(fd);
             return 0;
         }
-        if((len = fread(&pn, 1, sizeof(pn), bgmFile)) > 12)
+        if((len = read(fd, &pn, sizeof(pn))) > 12)
         {
+            close(fd);
             sound_open_music(pn.namebuf, packfile, savedata.musicvol, bgmLoop, 0);
         }
     }

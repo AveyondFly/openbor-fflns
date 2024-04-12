@@ -73,7 +73,7 @@ extern int printFileUsageStatistics;
 int openpackfile(const char *filename, const char *packfilename);
 int readpackfile(int handle, void *buf, int len);
 int closepackfile(int handle);
-int seekpackfile(int handle, int offset, int whence);
+int seekpackfile(int handle, long long offset, int whence);
 int pak_init();
 void pak_term();
 void packfile_mode(int mode);
@@ -85,8 +85,8 @@ int openreadaheadpackfile(const char *filename, const char *packfilename, int re
 int readpackfile_noblock(int fd, void *buf, int len);
 int packfileeof(int fd);
 int packfile_supported(const char *filename);
-void packfile_music_read(struct fileliststruct *filelist, int dListTotal);
-int packfile_music_play(struct fileliststruct *filelist, FILE *bgmFile, int bgmLoop, int curPos, int scrPos);
+void packfile_music_read(fileliststruct *filelist, int dListTotal);
+int packfile_music_play(fileliststruct *filelist, int bgmLoop, int curPos, int scrPos);
 void freefilenamecache(void);
 
 #endif

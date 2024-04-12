@@ -64,7 +64,6 @@ static int dListTotal;
 static int dListCurrentPosition;
 static int dListScrollPosition;
 static int which_logfile = OPENBOR_LOG;
-static FILE *bgmFile = NULL;
 static unsigned int bgmPlay = 0, bgmLoop = 0, bgmCycle = 0, bgmCurrent = 0, bgmStatus = 0;
 static fileliststruct *filelist;
 extern u32 bothkeys, bothnewkeys;
@@ -281,17 +280,12 @@ static s_screen *getPreview(char *filename)
 static void StopBGM()
 {
 	sound_close_music();
-	if (bgmFile)
-	{
-		fclose(bgmFile);
-		bgmFile = NULL;
-	}
 	bgmPlay = 0;
 }
 
 static void PlayBGM()
 {
-	bgmPlay = packfile_music_play(filelist, bgmFile, bgmLoop, dListCurrentPosition, dListScrollPosition);
+	bgmPlay = packfile_music_play(filelist, bgmLoop, dListCurrentPosition, dListScrollPosition);
 }
 
 static int ControlMenu()
@@ -694,19 +688,20 @@ static void drawLogs()
 
 static void drawLogo()
 {
-    int i;
-    int delay = 500;
+	unsigned startTime;
 
-    if(savedata.logo) return;
+	startTime = timer_gettick();
 
+	loadsettings();
 	initMenu(0);
+	blit_video_menu(bgscreen);
 
-	for(i = 0; i < delay; i++)
-    {
-        blit_video_menu(bgscreen);
-        SDL_Delay(1);
-    }
+	// The logo displays for 1 seconds.  Let's put that time to good use.
+	dListTotal = findPaks();
 
+	while(1) { // display logo for remainder of time
+		if(timer_gettick() - startTime >= 1000) break;
+	}
 	termMenu();
 }
 
@@ -714,10 +709,9 @@ void Menu()
 {
 	int done = 0;
 	int ctrl = 0;
-	loadsettings();
-	drawLogo();
 	dListCurrentPosition = 0;
-	if((dListTotal = findPaks()) != 1)
+	drawLogo();
+	if(dListTotal != 1)
 	{
 		sortList();
 		getAllLogs();

@@ -97,7 +97,6 @@ int dListScrollPosition;
 int which_logfile = OPENBOR_LOG;
 int buttonsHeld = 0;
 int buttonsPressed = 0;
-FILE *bgmFile = NULL;
 extern unsigned long bothkeys, bothnewkeys;
 fileliststruct *filelist;
 s_videomodes videomodes;

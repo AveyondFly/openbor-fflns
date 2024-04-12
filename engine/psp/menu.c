@@ -31,7 +31,6 @@ int dListCurrentPosition;
 int dListScrollPosition;
 int which_logfile = OPENBOR_LOG;
 Image *pMenu = NULL;
-FILE *bgmFile = NULL;
 u32	lastPad = 0;
 u32 bgmPlay = 0, bgmLoop = 0, bgmCycle = 0, bgmCurrent = 0, bgmStatus = 0;
 fileliststruct *filelist;
@@ -69,17 +68,12 @@ u32 getInput(int delay, int update)
 void StopBGM()
 {
 	sound_close_music();
-	if (bgmFile)
-	{
-		fclose(bgmFile);
-		bgmFile = NULL;
-	}
 	bgmPlay = 0;
 }
 
 void PlayBGM()
 {
-	bgmPlay = packfile_music_play(filelist, bgmFile, bgmLoop, dListCurrentPosition, dListScrollPosition);
+	bgmPlay = packfile_music_play(filelist, bgmLoop, dListCurrentPosition, dListScrollPosition);
 }
 
 Image *getPreview(char *filename)
