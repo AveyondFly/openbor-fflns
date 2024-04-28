@@ -84,7 +84,7 @@ static int LineHeight = 0;
 static int dListTotal = 0;
 static int dListTopPosition = 0;
 static int dListFocusPosition = 0;
-static int dListMaxDisplay = 18;
+static int dListMaxDisplay = 17;
 static int which_logfile = OPENBOR_LOG;
 static fileliststruct *filelist;
 static s_logfile logfile[2];
@@ -542,30 +542,45 @@ static void drawMenu()
 
     vita2d_draw_texture_scale(BgTexture, 0, 0, 2.0, 2.0);
 
-    if (dListTotal < 1)
-        printText(62, 66, RED, 0, 0, "No Games In Paks Folder!");
+    vita2d_enable_clipping();
+    vita2d_set_clip_rectangle(62, 66, 502, 476);
 
-    for (pos = 0; pos < dListMaxDisplay && pos + dListTopPosition < dListTotal; pos++)
+    // File list
+    if (dListTotal > 0)
     {
-        shift = 0;
-        colors = GRAY;
-        strcpy(filename, filelist[pos + dListTopPosition].filename);
-        extension = strrchr(filename, '.');
-        if (extension)
-            *extension = '\0';
-
-        if (pos + dListTopPosition == dListFocusPosition)
+        for (pos = 0; pos < dListMaxDisplay && pos + dListTopPosition < dListTotal; pos++)
         {
-            shift = 2;
-            colors = RED;
-            preview = filelist[dListFocusPosition].preview;
-            if (preview)
-                vita2d_draw_texture_scale(preview, 572, 64, 320.f / vita2d_texture_get_width(preview), 240.f / vita2d_texture_get_height(preview));
-            else
-                printText(576, 282, RED, 0, 0, "No Preview Available!");
-        }
+            shift = 0;
+            colors = GRAY;
+            strcpy(filename, filelist[pos + dListTopPosition].filename);
+            extension = strrchr(filename, '.');
+            if (extension)
+                *extension = '\0';
 
-        printText(62 + shift, 66 + pos * 24, colors, 0, 0, "%s", filename);
+            if (pos + dListTopPosition == dListFocusPosition)
+            {
+                shift = 2;
+                colors = RED;
+            }
+
+            printText(62 + shift, 66 + pos * 24, colors, 0, 0, "%s", filename);
+        }
+    }
+    else
+    {
+        printText(62, 66, RED, 0, 0, "No Games In Paks Folder!");
+    }
+
+    vita2d_disable_clipping();
+
+    // Preview
+    if (dListTotal > 0)
+    {
+        preview = filelist[dListFocusPosition].preview;
+        if (preview)
+            vita2d_draw_texture_scale(preview, 572, 64, 320.f / vita2d_texture_get_width(preview), 240.f / vita2d_texture_get_height(preview));
+        else
+            printText(576, 282, RED, 0, 0, "No Preview Available!");
     }
 
     printText(52, 20, WHITE, 0, 0, "OpenBoR %s", VERSION);
