@@ -190,11 +190,13 @@ endif
 ifdef BUILD_VITA
 TARGET 	        = $(VERSION_NAME).elf
 TARGET_FINAL    = $(VERSION_NAME).vpk
-TITLE_ID        = OPENBOR30
+TITLE_ID        = OPENBORS1
 TARGET_PLATFORM = VITA
 CC  	        = arm-vita-eabi-gcc
 BUILD_TREMOR    = 1
 BUILDING        = 1
+INCLUDES        = vita/include vita/include/shader vita/libvita2d
+LIBRARIES       = vita/lib
 ifeq ($(BUILD_VITA), 0)
 BUILD_DEBUG     = 1
 endif
@@ -305,9 +307,9 @@ GAME	        = source/gamelib/draw.o                                            
                   source/gamelib/draw16.o                                                           \
                   source/gamelib/draw32.o                                                           \
                   source/gamelib/font.o                                                             \
-                  source/gamelib/translation.o                                                             \
+                  source/gamelib/translation.o                                                      \
                   source/gamelib/anigif.o                                                           \
-                  source/gamelib/bitmap.o 	                                                        \
+                  source/gamelib/bitmap.o 	                                                    \
                   source/gamelib/screen.o                                                           \
                   source/gamelib/screen16.o                                                         \
                   source/gamelib/screen32.o                                                         \
@@ -338,14 +340,14 @@ SCRIPT          = source/scriptlib/StackedSymbolTable.o                         
                   source/preprocessorlib/pp_parser.o                                                \
                   source/preprocessorlib/pp_expr.o
 SCRIPT_BUILTINS = source/openborscript/commands.o                                                   \
-				  source/openborscript/animation.o                                                  \
-				  source/openborscript/axis.o                                           			\
-				  source/openborscript/binding.o                                           			\
+                  source/openborscript/animation.o                                                  \
+                  source/openborscript/axis.o                                                       \
+                  source/openborscript/binding.o                                                    \
                   source/openborscript/collision_attack.o                                           \
                   source/openborscript/collision_body.o                                             \
-                  source/openborscript/constants.o                                                   \
-                  source/openborscript/energy_status.o                                             	\
-                  source/openborscript/entity.o                                                   	\
+                  source/openborscript/constants.o                                                  \
+                  source/openborscript/energy_status.o                                              \
+                  source/openborscript/entity.o                                                     \
                   source/openborscript/index.o                                                      \
                   source/openborscript/layer.o                                                      \
                   source/openborscript/level.o                                                      \
@@ -357,7 +359,7 @@ PNG             = source/pnglib/pngdec.o                                        
                   source/pnglib/savepng.o
 SOURCE	        = source/stringptr.o                                                                \
 				  source/utils.o                                                                    \
-                  source/stristr.o																	\
+                  source/stristr.o								                                    \
                   source/omath.o
 
 
@@ -390,12 +392,13 @@ GAME_CONSOLE    = wii/control.o                                                 
 endif
 
 ifdef BUILD_VITA
-GAME_CONSOLE    = vita/control.o                                                                     \
-                  vita/sblaster.o                                                                    \
-                  vita/timer.o                                                                       \
-                  vita/video.o                                                                       \
-                  vita/vitaport.o                                                                    \
-                  vita/menu.o
+GAME_CONSOLE    = vita/control.o                                                                    \
+                  vita/menu.o                                                                       \
+                  vita/sblaster.o                                                                   \
+                  vita/sbrk.o                                                                       \
+                  vita/timer.o                                                                      \
+                  vita/video.o                                                                      \
+                  vita/vitaport.o
 endif
 
 
@@ -413,7 +416,7 @@ GAME_CONSOLE   += sdl/joysticks.o                                               
                   sdl/sdlport.o                                                                     \
                   sdl/video.o                                                                       \
                   sdl/videocommon.o                                                                 \
-				  sdl/threads.o                                                                     \
+		          sdl/threads.o                                                                     \
                   sdl/menu.o
 endif
 
@@ -431,14 +434,14 @@ endif
 ifdef BUILD_WEBM
 WEBM 	       += source/webmlib/vidplay.o                                                          \
                   source/webmlib/vorbis.o                                                           \
-				  source/webmlib/samplecvt.o                                                        \
+                  source/webmlib/samplecvt.o                                                        \
                   source/webmlib/yuv.o                                                              \
-				  source/webmlib/halloc/halloc.o                                                    \
-				  source/webmlib/nestegg/nestegg.o
+                  source/webmlib/halloc/halloc.o                                                    \
+                  source/webmlib/nestegg/nestegg.o
 endif
 
 
-MAIN            = openbor.o					                                                \
+MAIN            = openbor.o					                                                        \
                   openborscript.o
 
 OBJS            = $(MAIN)                                                                           \
@@ -471,7 +474,7 @@ endif
 endif
 
 ifndef BUILD_DEBUG
-CFLAGS 	       += -O2
+CFLAGS 	       += -O3
 CFLAGS 	       += -fno-ident -freorder-blocks
 ifndef BUILD_AMD64
 CFLAGS         += -fomit-frame-pointer
@@ -518,7 +521,7 @@ endif
 
 
 ifdef BUILD_VITA
-CFLAGS 	       += -DCACHE_BACKGROUNDS -Wl,-q
+CFLAGS 	       += -Wl,-q
 endif
 
 
@@ -617,9 +620,10 @@ endif
 
 
 ifdef BUILD_VITA
-LIBS           += -lvita2d -lSceKernel_stub -lSceDisplay_stub -lSceGxm_stub \
-	              -lSceSysmodule_stub -lSceCtrl_stub -lScePgf_stub \
-	              -lSceCommonDialog_stub -lSceAudio_stub -lfreetype -ljpeg
+LIBS           += -lvitashaders -lSceDisplay_stub -lSceGxm_stub -lScePower_stub \
+                  -lSceSysmodule_stub -lSceCtrl_stub -lScePgf_stub -lScePvf_stub \
+                  -lSceCommonDialog_stub -lSceAudio_stub -lSceAppMgr_stub \
+                  -lfreetype -ljpeg
 endif
 
 
@@ -722,23 +726,34 @@ endif
 #----------------------------------------------------------------------------------------------------
 
 ifdef BUILD_VITA
+VITA_DIR = $(CURDIR)/vita
+include vita/makefile.vita2d
+OBJS += $(VITA2D_OBJS)
 all : OpenBOR.vpk
 	@echo
 %.o : %.c
 	@echo Compiling $(TARGET_PLATFORM) Port: $<...
 	@$(CC) $(CFLAGS) -c $< -o $@
-OpenBOR.elf : $(OBJS) $(RES)
+OpenBOR.elf : $(OBJS) $(RES) $(SHADER_OBJS)
 	@echo
 	@echo Linking $(TARGET_PLATFORM) Port: $(TARGET)...
-	@$(CC) $(CFLAGS) -o $(TARGET) $(OBJS) $(TARGET_RESOURCE) $(LIBS)
+	@$(CC) $(CFLAGS) -o $(TARGET) $(OBJS) $(SHADER_OBJS) $(TARGET_RESOURCE) $(LIBS)
 %.velf: %.elf
+	arm-vita-eabi-strip -g $<
 	vita-elf-create $< $@
 eboot.bin: $(VERSION_NAME).velf
 	vita-make-fself -s $< $@
 OpenBOR.vpk: eboot.bin
 	@echo Stripping $(TARGET_PLATFORM) Port: $(TARGET_FINAL)...
-	vita-mksfoex -s TITLE_ID=$(TITLE_ID) "OpenBOR" param.sfo
-	vita-pack-vpk -s param.sfo -b eboot.bin --add resources/vita_icon.png=sce_sys/icon0.png $@
+	vita-mksfoex -s TITLE_ID=$(TITLE_ID) "OpenBOR-LNS" -d ATTRIBUTE2=12 param.sfo
+	vita-pack-vpk -s param.sfo -b eboot.bin \
+		--add resources/vita/sce_sys/icon0.png=sce_sys/icon0.png \
+		--add resources/vita/sce_sys/pic0.png=sce_sys/pic0.png \
+		--add resources/vita/sce_sys/livearea/contents/bg0.png=sce_sys/livearea/contents/bg0.png \
+		--add resources/vita/sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \
+		--add resources/vita/sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml \
+		--add resources/font.ttf=data/font.ttf \
+		$@
 	@echo
 	@echo Completed $(TARGET_PLATFORM) Port!
 	@echo $(TARGET_FINAL) is now ready!
@@ -755,6 +770,7 @@ all:
 	@echo Build A TARGET_PLATFORM:
 	@echo
 	@echo make BUILD_PSP=1
+	@echo make BUILD_VITA=1
 	@echo make BUILD_PS2=1
 	@echo make BUILD_WII=1
 	@echo make BUILD_WIN=1

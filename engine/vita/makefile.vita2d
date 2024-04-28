@@ -1,0 +1,39 @@
+VITA2D_DIR                 := $(VITA_DIR)/libvita2d/libvita2d
+VITA2D_SRC_DIR             := $(VITA2D_DIR)/source
+VITA2D_INCLUDE_DIR         := $(VITA2D_DIR)/include
+VITA2D_SHADER_COMPILED_DIR := $(VITA2D_DIR)/shader/compiled
+
+VITASDK_INCLUDE_DIR        := $(VITASDK)/arm-vita-eabi/include
+FREETYPE2_INCLUDE_DIR      := $(VITASDK_INCLUDE_DIR)/freetype2
+
+VITA2D_INCDIRS := \
+	-I$(VITA2D_INCLUDE_DIR) \
+	-I$(FREETYPE2_INCLUDE_DIR)
+
+SHADER_OBJS := \
+	$(VITA2D_SHADER_COMPILED_DIR)/clear_v_gxp.o \
+	$(VITA2D_SHADER_COMPILED_DIR)/clear_f_gxp.o \
+	$(VITA2D_SHADER_COMPILED_DIR)/color_v_gxp.o \
+	$(VITA2D_SHADER_COMPILED_DIR)/color_f_gxp.o \
+	$(VITA2D_SHADER_COMPILED_DIR)/texture_v_gxp.o \
+	$(VITA2D_SHADER_COMPILED_DIR)/texture_f_gxp.o \
+	$(VITA2D_SHADER_COMPILED_DIR)/texture_tint_f_gxp.o
+
+VITA2D_SRC_C := \
+	vita2d.c \
+	vita2d_texture.c \
+	vita2d_draw.c \
+	utils.c \
+	vita2d_image_png.c \
+	vita2d_pvf.c \
+	font_atlas.c \
+	int_htab.c
+
+VITA2D_CFLAGS := -Wall -O3 $(VITA2D_INCDIRS)
+
+VITA2D_OBJS := $(patsubst %.c,%.o, $(VITA2D_SRC_C))
+VITA2D_OBJS := $(addprefix $(VITA2D_SRC_DIR)/, $(VITA2D_OBJS))
+
+$(VITA2D_SRC_DIR)/%.o: $(VITA2D_SRC_DIR)/%.c
+	@echo Compiling $(TARGET_PLATFORM) Port: $<...
+	@$(CC) $(VITA2D_CFLAGS) -c $< -o $@

@@ -13,8 +13,8 @@
 #include <psp2/ctrl.h>
 #include <psp2/io/dirent.h>
 #include <psp2/kernel/threadmgr.h>
-#include <vita2d_fbo.h>
 #include <png.h>
+#include "libvita2d/include/vita2d.h"
 #include "vitaport.h"
 #include "video.h"
 #include "types.h"
@@ -50,7 +50,7 @@
 #define LOG_SCREEN_END 26
 
 #define printText(x, y, col, backcol, fill, ...) \
-    vita2d_pgf_draw_textf(Font, x, (y) + 20, col, 1.0, __VA_ARGS__)
+    vita2d_pvf_draw_textf(Font, x, y, col, __VA_ARGS__)
 
 enum
 {
@@ -79,7 +79,8 @@ typedef uint8_t Pad[PAD_N_BUTTONS];
 static SceUID PreviewThid = -1;
 static uint8_t bPreviewTheadStop = 0;
 static vita2d_texture *BgTexture = NULL;
-static vita2d_pgf *Font = NULL;
+static vita2d_pvf *Font = NULL;
+static int LineHeight = 0;
 static int dListTotal = 0;
 static int dListTopPosition = 0;
 static int dListFocusPosition = 0;
@@ -267,7 +268,7 @@ static int getFileList(void)
                 copy = NULL;
             }
             memset(&filelist[i], 0, sizeof(fileliststruct));
-            strncpy(filelist[i].filename, ds.d_name, strlen(ds.d_name));
+            strncpy(filelist[i].filename, ds.d_name, MAX_FILENAME_LEN);
             i++;
         }
     }
@@ -564,7 +565,7 @@ static void drawMenu()
                 printText(576, 282, RED, 0, 0, "No Preview Available!");
         }
 
-        printText(62 + shift, 66 + (22 * pos), colors, 0, 0, "%s", filename);
+        printText(62 + shift, 66 + pos * 24, colors, 0, 0, "%s", filename);
     }
 
     printText(52, 20, WHITE, 0, 0, "OpenBoR %s", VERSION);
@@ -649,14 +650,15 @@ static void drawLogs()
 
 static void loadFont()
 {
-    Font = vita2d_load_custom_pgf("app0:/data/font.pgf");
+    Font = vita2d_load_custom_pvf("app0:/data/font.ttf", 18);
+    LineHeight = vita2d_pvf_get_lineheight(Font);
 }
 
 static void freeFont()
 {
     if (Font)
     {
-        vita2d_free_pgf(Font);
+        vita2d_free_pvf(Font);
         Font = NULL;
     }
 }

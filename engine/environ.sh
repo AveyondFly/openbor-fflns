@@ -80,14 +80,33 @@ case $1 in
 2)
   if test -d "$VITASDK"; then
     export PATH="$PATH:$VITASDK/bin"
-     echo "-------------------------------------------------------"
-     echo "           VITA SDK ($HOST_PLATFORM) Environment Loaded!"
-     echo "-------------------------------------------------------"
+    echo "-------------------------------------------------------"
+    echo "           VITA SDK ($HOST_PLATFORM) Environment Loaded!"
+    echo "-------------------------------------------------------"
    else
-     echo "-------------------------------------------------------"
-     echo "            ERROR - VITA Environment Failed"
-     echo "                   SDK Installed?"
-     echo "-------------------------------------------------------"
+      if [ ! -d "../tools/vita-sdk/bin" ]; then
+        echo "-------------------------------------------------------"
+        echo "        VITA SDK - Not Found, Installing SDK!"
+        echo "-------------------------------------------------------"
+        ../tools/7-Zip/7za.exe x -y ../tools/vita-sdk/vita-sdk.7z -o../tools/vita-sdk/
+        ../tools/7-Zip/7za.exe x -y ../tools/vita-sdk/vita-sdk-patch.7z -o../tools/vita-sdk/
+        echo
+        echo "-------------------------------------------------------"
+        echo "        VITA SDK - Installation Has Completed!"
+        echo "-------------------------------------------------------"
+      fi
+      export VITASDK=../tools/vita-sdk
+      if test -d "$VITASDK"; then
+        export PATH="$PATH:$VITASDK/bin"
+        echo "-------------------------------------------------------"
+        echo "           VITA SDK ($HOST_PLATFORM) Environment Loaded!"
+        echo "-------------------------------------------------------"
+      else
+        echo "-------------------------------------------------------"
+        echo "            ERROR - VITA Environment Failed"
+        echo "                   SDK Installed?"
+        echo "-------------------------------------------------------"
+      fi
    fi
   ;;
 
@@ -428,7 +447,7 @@ case $1 in
    echo
    echo "-------------------------------------------------------"
    echo "   1 = PSP"
-   echo "   2 = (Not Used)"   
+   echo "   2 = Vita"   
    echo "   3 = Gp2x"
    echo "   4 = Linux"
    echo "   5 = Windows"

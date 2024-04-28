@@ -141,7 +141,7 @@ function vita {
       if test ! -e "./releases/VITA"; then
         mkdir ./releases/VITA
       fi
-      mv OpenBOR.vpk ./releases/VITA/
+      mv OpenBOR.vpk ./releases/VITA/OpenBOR-LNS.vpk
     fi
     make clean BUILD_VITA=1
   fi

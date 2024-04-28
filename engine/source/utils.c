@@ -79,12 +79,12 @@ typedef void DIR;
 #define COPY_ROOT_PATH(buf, name) strcpy(buf, rootDir); strcat(buf, name); strcat(buf, "/");
 #define COPY_PAKS_PATH(buf, name) strcpy(buf, paksDir); strcat(buf, "/"); strcat(buf, name);
 #elif VITA
-#define CHECK_LOGFILE(type)  type ? fileExists("ux0:/data/OpenBOR-FFLNS/Logs/OpenBorLog.txt") : fileExists("ux0:/data/OpenBOR-FFLNS/Logs/ScriptLog.txt")
-#define OPEN_LOGFILE(type)   type ? fopen("ux0:/data/OpenBOR-FFLNS/Logs/OpenBorLog.txt", "wt") : fopen("ux0:/data/OpenBOR-FFLNS/Logs/ScriptLog.txt", "wt")
-#define APPEND_LOGFILE(type) type ? fopen("ux0:/data/OpenBOR-FFLNS/Logs/OpenBorLog.txt", "at") : fopen("ux0:/data/OpenBOR-FFLNS/Logs/ScriptLog.txt", "at")
-#define READ_LOGFILE(type)   type ? fopen("ux0:/data/OpenBOR-FFLNS/Logs/OpenBorLog.txt", "rt") : fopen("ux0:/data/OpenBOR-FFLNS/Logs/ScriptLog.txt", "rt")
-#define COPY_ROOT_PATH(buf, name) strcpy(buf, "ux0:/data/OpenBOR-FFLNS/"); strcat(buf, name); strcat(buf, "/");
-#define COPY_PAKS_PATH(buf, name) strcpy(buf, "ux0:/data/OpenBOR-FFLNS/Paks/"); strcat(buf, name);
+#define CHECK_LOGFILE(type)  type ? fileExists("ux0:/data/OpenBOR-LNS/Logs/OpenBorLog.txt") : fileExists("ux0:/data/OpenBOR-LNS/Logs/ScriptLog.txt")
+#define OPEN_LOGFILE(type)   type ? fopen("ux0:/data/OpenBOR-LNS/Logs/OpenBorLog.txt", "wt") : fopen("ux0:/data/OpenBOR-LNS/Logs/ScriptLog.txt", "wt")
+#define APPEND_LOGFILE(type) type ? fopen("ux0:/data/OpenBOR-LNS/Logs/OpenBorLog.txt", "at") : fopen("ux0:/data/OpenBOR-LNS/Logs/ScriptLog.txt", "at")
+#define READ_LOGFILE(type)   type ? fopen("ux0:/data/OpenBOR-LNS/Logs/OpenBorLog.txt", "rt") : fopen("ux0:/data/OpenBOR-LNS/Logs/ScriptLog.txt", "rt")
+#define COPY_ROOT_PATH(buf, name) strcpy(buf, "ux0:/data/OpenBOR-LNS/"); strcat(buf, name); strcat(buf, "/");
+#define COPY_PAKS_PATH(buf, name) strcpy(buf, "ux0:/data/OpenBOR-LNS/Paks/"); strcat(buf, name);
 #elif ANDROID
 //msmalik681 now using AndroidRoot fuction from sdlport.c to update all android paths.
 #define Alog AndroidRoot("Logs/OpenBorLog.txt")

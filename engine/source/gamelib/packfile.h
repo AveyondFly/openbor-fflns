@@ -29,7 +29,7 @@
 #endif
 
 #ifdef VITA
-#include <vita2d_fbo.h>
+#include "libvita2d/include/vita2d.h"
 #include "types.h"
 #endif
 

@@ -18,7 +18,7 @@ endif ()
 # setup toolchain
 include(Toolchain.cmake)
 
-project(OpenBOR-FFLNS)
+project(OpenBOR-LNS)
 
 ##############
 # COMMON
@@ -51,7 +51,6 @@ file(GLOB BOR_SRC
 
 set(BOR_CFLAGS
         -g -Wall -fsigned-char
-        -fomit-frame-pointer
         -D_FILE_OFFSET_BITS=64
         )
 
@@ -62,6 +61,11 @@ set(BOR_LDFLAGS
 #####################
 # OPTIONS
 #####################
+if (NOT BUILD_DEBUG)
+    list(APPEND BOR_CFLAGS 
+        -O3 -fno-ident -freorder-blocks
+        )
+endif ()
 if (BUILD_GFX)
     list(APPEND BOR_INC engine/source/gfxlib)
     file(GLOB GFX_SRC engine/source/gfxlib/*.c)
@@ -84,18 +88,17 @@ if (BUILD_PSP2)
     # PSP2 PLATORM
     #####################
     list(REMOVE_ITEM BOR_SRC ${CMAKE_CURRENT_SOURCE_DIR}/engine/source/gamelib/filters.c)
-    list(APPEND BOR_INC engine/vita engine/vita/imports/include engine/vita/imports/include/shader)
+    list(APPEND BOR_INC engine/vita engine/vita/include engine/vita/include/shader engine/vita/libvita2d)
     file(GLOB PSP2_SRC engine/vita/*.c)
     list(APPEND BOR_SRC ${PSP2_SRC})
     list(APPEND BOR_CFLAGS
             -DVITA -march=armv7-a -mfpu=neon -mfloat-abi=hard -ffast-math -fcommon
-            -DNLOGFILE
             )
-    link_directories(engine/vita/imports/lib)
+    link_directories(engine/vita/lib engine/vita/libvita2d/libvita2d)
     list(APPEND BOR_LDFLAGS
-            vita2d_fbo vitashaders
+            vita2d vitashaders
             SceDisplay_stub SceGxm_stub ScePower_stub
-            SceSysmodule_stub SceCtrl_stub ScePgf_stub
+            SceSysmodule_stub SceCtrl_stub ScePgf_stub ScePvf_stub
             SceCommonDialog_stub SceAudio_stub SceAppMgr_stub
             freetype jpeg m
             )
@@ -139,15 +142,21 @@ target_link_libraries(${CMAKE_PROJECT_NAME}.elf ${BOR_LDFLAGS})
 #####################
 if (BUILD_PSP2)
     set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
+
+    add_dependencies(${CMAKE_PROJECT_NAME}.elf libvita2d)
     vita_create_self(eboot.bin ${CMAKE_PROJECT_NAME}.elf)
     vita_create_vpk(${CMAKE_PROJECT_NAME}.vpk "OPENBORS1" eboot.bin
-            VERSION "01.20" NAME "${CMAKE_PROJECT_NAME}"
-            FILE ${CMAKE_SOURCE_DIR}/engine/resources/psp2data/sce_sys/icon0.png sce_sys/icon0.png
-            FILE ${CMAKE_SOURCE_DIR}/engine/resources/psp2data/sce_sys/pic0.png sce_sys/pic0.png
-            FILE ${CMAKE_SOURCE_DIR}/engine/resources/psp2data/sce_sys/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
-            FILE ${CMAKE_SOURCE_DIR}/engine/resources/psp2data/sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
-            FILE ${CMAKE_SOURCE_DIR}/engine/resources/psp2data/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
-            FILE ${CMAKE_SOURCE_DIR}/engine/resources/psp2data/data/font.pgf data/font.pgf)
+            VERSION "01.30" NAME "${CMAKE_PROJECT_NAME}"
+            FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/icon0.png sce_sys/icon0.png
+            FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/pic0.png sce_sys/pic0.png
+            FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/livearea/contents/bg0.png sce_sys/livearea/contents/bg0.png
+            FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
+            FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
+            FILE ${CMAKE_SOURCE_DIR}/engine/resources/font.ttf data/font.ttf)
+
+    add_custom_target(libvita2d
+        cd ${CMAKE_SOURCE_DIR}/engine/vita/libvita2d/libvita2d && make
+    )
 endif (BUILD_PSP2)
 
 #####################

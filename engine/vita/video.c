@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <vita2d_fbo.h>
+#include "libvita2d/include/vita2d.h"
 #include <lcd3x_v.h>
 #include <lcd3x_f.h>
 #include <texture_v.h>

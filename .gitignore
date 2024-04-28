@@ -9,3 +9,5 @@ engine/releases/
 /.vscode
 tools/win-sdk/*
 !tools/win-sdk/win-sdk.*
+tools/vita-sdk/*
+!tools/vita-sdk/vita-sdk*
