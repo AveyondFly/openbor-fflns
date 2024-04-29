@@ -398,6 +398,7 @@ GAME_CONSOLE    = vita/control.o                                                
                   vita/sbrk.o                                                                       \
                   vita/timer.o                                                                      \
                   vita/video.o                                                                      \
+                  vita/vitafcntl.o                                                                  \
                   vita/vitaport.o
 endif
 

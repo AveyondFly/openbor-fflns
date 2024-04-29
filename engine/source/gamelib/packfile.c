@@ -50,20 +50,7 @@
 #endif
 
 #if VITA
-// The newlib_vita lseek uses sceIoLseek32, which cannot handle files larger than 2GB. We need to use sceIoLseek.
-#include <psp2/io/fcntl.h>
-#undef O_RDONLY
-#define	O_RDONLY SCE_O_RDONLY
-#undef O_WRONLY
-#define	O_WRONLY SCE_O_WRONLY
-#undef O_RDWR
-#define	O_RDWR SCE_O_RDWR
-
-#define open sceIoOpen
-#define lseek sceIoLseek
-#define read sceIoRead
-#define write sceIoWrite
-#define close sceIoClose
+#include "vitafcntl.h"
 #endif
 
 /////////////////////////////////////////////////////////////////////////////
@@ -452,7 +439,7 @@ int openPackfile(const char *filename, const char *packfilename)
     packfilepointer[h] = 0;
 
     // Separate file present?
-    if((handle = open(filename, O_RDONLY | O_BINARY, 777)) >= 0)
+    if((handle = open(filename, O_RDONLY | O_BINARY)) >= 0)
     {
         if((packfilesize[h] = lseek(handle, 0, SEEK_END)) < 0)
         {
@@ -479,7 +466,7 @@ int openPackfile(const char *filename, const char *packfilename)
     fspath = casesearch(".", filename);
     if (fspath != NULL)
     {
-        if((handle = open(fspath, O_RDONLY | O_BINARY, 777)) >= 0)
+        if((handle = open(fspath, O_RDONLY | O_BINARY)) >= 0)
         {
             if((packfilesize[h] = lseek(handle, 0, SEEK_END)) < 0)
             {
@@ -509,7 +496,7 @@ int openPackfile(const char *filename, const char *packfilename)
 #endif
 
     // Try to open packfile
-    if((handle = open(packfilename, O_RDONLY | O_BINARY, 777)) < 0)
+    if((handle = open(packfilename, O_RDONLY | O_BINARY)) < 0)
     {
 #ifdef VERBOSE
         printf ("perm err\n");
@@ -1262,7 +1249,7 @@ int pak_init()
     {
 #endif
 
-        pakfd = open(packfile, O_RDONLY | O_BINARY, 777);
+        pakfd = open(packfile, O_RDONLY | O_BINARY);
 
         if(pakfd < 0)
         {
@@ -1283,7 +1270,7 @@ int pak_init()
 
     // Is it a valid Packfile
     close(pakfd);
-    pakfd = open(packfile, O_RDONLY | O_BINARY, 777);
+    pakfd = open(packfile, O_RDONLY | O_BINARY);
 
     // Read magic dword ("PACK")
     if(read(pakfd, &magic, 4) != 4 || magic != SwapLSB32(PACKMAGIC))
@@ -1429,7 +1416,7 @@ void packfile_music_read(fileliststruct *filelist, int dListTotal)
         {
             memset(filelist[i].bgmTracks, 0, MAX_TRACKS * sizeof(unsigned int));
             filelist[i].nTracks = 0;
-            fd = open(packfile, O_RDONLY | O_BINARY, 777);
+            fd = open(packfile, O_RDONLY | O_BINARY);
             if(fd < 0)
             {
                 continue;
@@ -1492,7 +1479,7 @@ int packfile_music_play(fileliststruct *filelist, int bgmLoop, int curPos, int s
     int len;
     unsigned int off;
     getBasePath(packfile, filelist[curPos + scrPos].filename, 1);
-    fd = open(packfile, O_RDONLY | O_BINARY, 777);
+    fd = open(packfile, O_RDONLY | O_BINARY);
     if(fd < 0)
     {
         return 0;
