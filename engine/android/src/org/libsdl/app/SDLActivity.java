@@ -12,46 +12,73 @@
 
 package org.libsdl.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Arrays;
-import java.util.Hashtable;
-import java.lang.reflect.Method;
-
-import android.app.*;
-import android.content.*;
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Message;
+import android.os.PowerManager;
+import android.os.PowerManager.WakeLock;
+import android.os.Vibrator;
 import android.text.InputType;
-import android.view.*;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.util.SparseArray;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.RelativeLayout;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 import android.widget.TextView;
-import android.os.*;
-import android.util.DisplayMetrics;
-import android.util.Log;
-import android.util.SparseArray;
-import android.graphics.*;
-import android.graphics.drawable.Drawable;
-import android.hardware.*;
-import android.content.pm.ActivityInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.ApplicationInfo;
+import android.widget.Toast;
 
-//Added imports
-import java.io.OutputStream;
+import androidx.annotation.NonNull;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
 import java.io.File;
 import java.io.FileOutputStream;
-import android.os.PowerManager.*;
-import android.content.res.*;
-import android.Manifest;
-//msmalik681 added imports for new pak copy!
-import android.os.Environment;
-import android.widget.Toast;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Hashtable;
 
 /**
     SDL Activity
@@ -59,6 +86,8 @@ import android.widget.Toast;
 public class SDLActivity extends Activity {
     private static final String TAG = "SDL";
 
+    private static final int REQUEST_CODE_STORAGE_PERMISSION = 1;
+    public static boolean mStoragePermissionsGranted;
     public static boolean mIsResumedCalled, mIsSurfaceReady, mHasFocus;
 
     // Cursor types
@@ -189,6 +218,34 @@ public class SDLActivity extends Activity {
         mCurrentNativeState = NativeState.INIT;
     }
 
+    private void checkStoragePermissions() {
+        int permission = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        if (permission != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_CODE_STORAGE_PERMISSION);
+        } else {
+            mStoragePermissionsGranted = true;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        switch (requestCode) {
+            case REQUEST_CODE_STORAGE_PERMISSION: {
+                if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    mStoragePermissionsGranted = true;
+                } else {
+                    mStoragePermissionsGranted = false;
+                    System.exit(0);
+                }
+                break;
+            }
+            default: {
+                break;
+            }
+        }
+    }
+
     // Setup
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -196,6 +253,8 @@ public class SDLActivity extends Activity {
         Log.v(TAG, "Model: " + android.os.Build.MODEL);
         Log.v(TAG, "onCreate()");
         super.onCreate(savedInstanceState);
+
+        checkStoragePermissions();
 
         // Load shared libraries
         String errorMsgBrokenLib = "";
@@ -356,7 +415,7 @@ public class SDLActivity extends Activity {
 
             //Toast.makeText(appCtx,appCtx.getPackageName().toString(), Toast.LENGTH_LONG).show();
             File outFolder = new File(ctx.getExternalFilesDir(null) + "/Paks"); //set local output folder
-			File outFolderDefault = new File(Environment.getExternalStorageDirectory() + "/OpenBOR/Paks");  //Default ouput folder
+			File outFolderDefault = new File(Environment.getExternalStorageDirectory() + "/OpenBOR-LNS/Paks");  //Default ouput folder
             File outFile = new File(outFolder, version + ".pak"); //set local output fileame as version number
 
             if(appCtx.getPackageName().equals("org.openborfflns.engine")) {
@@ -550,6 +609,10 @@ public class SDLActivity extends Activity {
 
     /* Transition to next state */
     public static void handleNativeState() {
+
+        if (!mStoragePermissionsGranted) {
+            return;
+        }  
 
         if (mNextNativeState == mCurrentNativeState) {
             // Already in same state, discard.

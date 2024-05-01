@@ -47,7 +47,7 @@ include $(PREBUILT_STATIC_LIBRARY)
 include $(CLEAR_VARS)
 
 LOCAL_MODULE    := openbor
-LOCAL_CFLAGS    := -g -O2 -Wall -Werror -Wno-unused-result -fsigned-char -fno-ident -freorder-blocks
+LOCAL_CFLAGS    := -g -O2 -Wall -Wno-unused-result -fsigned-char -fno-ident -freorder-blocks
 LOCAL_CFLAGS    += -DLINUX -DSDL=1 -DANDROID=1 -DTREMOR=1 -DWEBM=1 -D_FILE_OFFSET_BITS=64
 LOCAL_CPPFLAGS  := ${LOCAL_CFLAGS}
 

@@ -109,11 +109,11 @@ int main(int argc, char *argv[])
 #ifdef ANDROID
     if(strstr(SDL_AndroidGetExternalStoragePath(), "org.openborfflns.engine"))
     {
-        strcpy(rootDir, "/mnt/sdcard/OpenBOR/");
-        strcpy(paksDir, "/mnt/sdcard/OpenBOR/Paks");
-        strcpy(savesDir, "/mnt/sdcard/OpenBOR/Saves");
-        strcpy(logsDir, "/mnt/sdcard/OpenBOR/Logs");
-        strcpy(screenShotsDir, "/mnt/sdcard/OpenBOR/ScreenShots");
+        strcpy(rootDir, "/mnt/sdcard/OpenBOR-LNS/");
+        strcpy(paksDir, "/mnt/sdcard/OpenBOR-LNS/Paks");
+        strcpy(savesDir, "/mnt/sdcard/OpenBOR-LNS/Saves");
+        strcpy(logsDir, "/mnt/sdcard/OpenBOR-LNS/Logs");
+        strcpy(screenShotsDir, "/mnt/sdcard/OpenBOR-LNS/ScreenShots");
     }
     else
     {
