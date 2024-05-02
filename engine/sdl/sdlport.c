@@ -107,29 +107,24 @@ int main(int argc, char *argv[])
 	packfile_mode(0);
 
 #ifdef ANDROID
-    if(strstr(SDL_AndroidGetExternalStoragePath(), "org.openborfflns.engine"))
-    {
-        strcpy(rootDir, "/mnt/sdcard/OpenBOR-LNS/");
-        strcpy(paksDir, "/mnt/sdcard/OpenBOR-LNS/Paks");
-        strcpy(savesDir, "/mnt/sdcard/OpenBOR-LNS/Saves");
-        strcpy(logsDir, "/mnt/sdcard/OpenBOR-LNS/Logs");
-        strcpy(screenShotsDir, "/mnt/sdcard/OpenBOR-LNS/ScreenShots");
-    }
-    else
+	strcpy(rootDir, "/mnt/sdcard/OpenBOR-LNS/");
+	if (!dirExists(rootDir, 1) || access(rootDir, R_OK | W_OK) != 0)
     {
         strcpy(rootDir, SDL_AndroidGetExternalStoragePath());
         strcat(rootDir, "/");
-        strcpy(paksDir, SDL_AndroidGetExternalStoragePath());
-        strcat(paksDir, "/Paks");
-        strcpy(savesDir, SDL_AndroidGetExternalStoragePath());
-        strcat(savesDir, "/Saves");
-        strcpy(logsDir, SDL_AndroidGetExternalStoragePath());
-        strcat(logsDir, "/Logs");
-        strcpy(screenShotsDir, SDL_AndroidGetExternalStoragePath());
-        strcat(screenShotsDir, "/ScreenShots");
+		dirExists(rootDir, 1);
     }
-	dirExists(rootDir, 1);
     chdir(rootDir);
+
+	strcpy(paksDir, rootDir);
+	strcat(paksDir, "Paks");
+	strcpy(savesDir, rootDir);
+	strcat(savesDir, "Saves");
+	strcpy(logsDir, rootDir);
+	strcat(logsDir, "Logs");
+	strcpy(screenShotsDir, rootDir);
+	strcat(screenShotsDir, "ScreenShots");
+
 #endif
 
 	dirExists(paksDir, 1);

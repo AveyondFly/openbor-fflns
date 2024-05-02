@@ -87,8 +87,7 @@ public class SDLActivity extends Activity {
     private static final String TAG = "SDL";
 
     private static final int REQUEST_CODE_STORAGE_PERMISSION = 1;
-    public static boolean mStoragePermissionsGranted;
-    public static boolean mIsResumedCalled, mIsSurfaceReady, mHasFocus;
+    public static boolean mIsEngineStarted, mIsResumedCalled, mIsSurfaceReady, mHasFocus;
 
     // Cursor types
     private static final int SDL_SYSTEM_CURSOR_NONE = -1;
@@ -216,46 +215,10 @@ public class SDLActivity extends Activity {
         mHasFocus = true;
         mNextNativeState = NativeState.INIT;
         mCurrentNativeState = NativeState.INIT;
+        mIsEngineStarted = false;
     }
 
-    private void checkStoragePermissions() {
-        int permission = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
-        if (permission != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_CODE_STORAGE_PERMISSION);
-        } else {
-            mStoragePermissionsGranted = true;
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        switch (requestCode) {
-            case REQUEST_CODE_STORAGE_PERMISSION: {
-                if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    mStoragePermissionsGranted = true;
-                } else {
-                    mStoragePermissionsGranted = false;
-                    System.exit(0);
-                }
-                break;
-            }
-            default: {
-                break;
-            }
-        }
-    }
-
-    // Setup
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        Log.v(TAG, "Device: " + android.os.Build.DEVICE);
-        Log.v(TAG, "Model: " + android.os.Build.MODEL);
-        Log.v(TAG, "onCreate()");
-        super.onCreate(savedInstanceState);
-
-        checkStoragePermissions();
-
+    private void startEngine() {
         // Load shared libraries
         String errorMsgBrokenLib = "";
         try {
@@ -321,7 +284,7 @@ public class SDLActivity extends Activity {
         setWindowStyle(false);
 
         //msmalik681 copy pak
-        CopyPak();
+        CheckPak();
 
         //White Dragon: hide navigation bar programmatically
         SDLActivity.decorView = getWindow().getDecorView();
@@ -355,6 +318,43 @@ public class SDLActivity extends Activity {
                 SDLActivity.onNativeDropFile(filename);
             }
         }
+
+        mIsEngineStarted = true;
+    }
+
+    private void checkStoragePermissions() {
+        int permission = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        if (permission != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_CODE_STORAGE_PERMISSION);
+        } else {
+            startEngine();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        switch (requestCode) {
+            case REQUEST_CODE_STORAGE_PERMISSION: {
+                startEngine();
+                break;
+            }
+            default: {
+                break;
+            }
+        }
+    }
+
+    // Setup
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        Log.v(TAG, "Device: " + android.os.Build.DEVICE);
+        Log.v(TAG, "Model: " + android.os.Build.MODEL);
+        Log.v(TAG, "onCreate()");
+        super.onCreate(savedInstanceState);
+
+        checkStoragePermissions();
+
     }
 
     //public static native void setRootDir(String dir); msmalik681: left commented as it may be useful in future.
@@ -404,62 +404,25 @@ public class SDLActivity extends Activity {
     }
 
     //msmalik681 new method to copy pak file from res/raw/ folder
-    private void CopyPak(){
+    private void CheckPak(){
         try {
             Context ctx = getContext();
             Context appCtx = getApplicationContext();
-            String version = null;
-            String toast = null;
+            File outFolder;
 
-            version = appCtx.getPackageManager().getPackageInfo(appCtx.getPackageName(),0).versionName; //get version number as string
-
-            //Toast.makeText(appCtx,appCtx.getPackageName().toString(), Toast.LENGTH_LONG).show();
-            File outFolder = new File(ctx.getExternalFilesDir(null) + "/Paks"); //set local output folder
-			File outFolderDefault = new File(Environment.getExternalStorageDirectory() + "/OpenBOR-LNS/Paks");  //Default ouput folder
-            File outFile = new File(outFolder, version + ".pak"); //set local output fileame as version number
-
-            if(appCtx.getPackageName().equals("org.openborfflns.engine")) {
-                if (!outFolderDefault.isDirectory()) {
-                    outFolderDefault.mkdirs();
-                    toast = "Folder: ("+outFolderDefault+") is empty!";
-                    Toast.makeText(appCtx,toast, Toast.LENGTH_LONG).show();
-                } else {
-                    String[] files = outFolderDefault.list();
-                    if (files.length == 0) {
-                        toast = "Paks Folder: ("+outFolderDefault+") is empty!";
-                        Toast.makeText(appCtx,toast, Toast.LENGTH_LONG).show();
-                        //directory is empty
-                    }
-                }
+            int permission = ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            if (permission != PackageManager.PERMISSION_GRANTED) {
+                outFolder = new File(ctx.getExternalFilesDir(null) + "/Paks"); //set local output folder
             } else {
-                if (outFolder.isDirectory() & !outFile.exists()) { //if local folder true and file does not match version empty folder
-                    toast = "Updating please wait!";
-                    String[] children = outFolder.list();
-                    for (int i = 0; i < children.length; i++) {
-                        new File(outFolder, children[i]).delete();
-                    }
-                } else {
-                    toast = "First time setup please wait!";
-                }
-
-                if(!outFile.exists()) {
-                    Toast.makeText(appCtx,toast, Toast.LENGTH_LONG).show();
-                    outFolder.mkdirs();
-
-                    int resId = appCtx.getResources().getIdentifier("raw/bor", null, appCtx.getPackageName());
-                    InputStream in = getResources().openRawResource(resId);
-                    FileOutputStream out = new FileOutputStream(outFile);
-
-                    copyFile(in, out);
-                    in.close();
-                    in = null;
-                    out.flush();
-                    out.close();
-                    out = null;
-                }
+                outFolder = new File(Environment.getExternalStorageDirectory() + "/OpenBOR-LNS/Paks"); //Default ouput folder
             }
-        } catch (IOException e) {
-            // not handled
+
+            String[] files = outFolder.list();
+            if (files.length == 0) {
+                String text = "Paks Folder: ("+outFolder+") is empty!";
+                Toast.makeText(appCtx, text, Toast.LENGTH_LONG).show();
+                //directory is empty
+            }
         } catch (Exception e) {
             // not handled
         }
@@ -610,7 +573,7 @@ public class SDLActivity extends Activity {
     /* Transition to next state */
     public static void handleNativeState() {
 
-        if (!mStoragePermissionsGranted) {
+        if (!mIsEngineStarted) {
             return;
         }  
 
