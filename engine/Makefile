@@ -753,7 +753,7 @@ OpenBOR.vpk: eboot.bin
 		--add resources/vita/sce_sys/livearea/contents/bg0.png=sce_sys/livearea/contents/bg0.png \
 		--add resources/vita/sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \
 		--add resources/vita/sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml \
-		--add resources/font.ttf=data/font.ttf \
+		--add resources/font.ttf=resources/font.ttf \
 		$@
 	@echo
 	@echo Completed $(TARGET_PLATFORM) Port!

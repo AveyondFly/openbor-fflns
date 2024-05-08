@@ -7,7 +7,7 @@ HOST_PLATFORM=$(uname -s)
 EXTENSION=
 SOURCE=
 PREFIX=
-CFLAGS=" -D_FILE_OFFSET_BITS=64"
+CFLAGS=" -O2 -D_FILE_OFFSET_BITS=64"
 
 if [ $# -ne 1 ]; then
   echo "Usage: '`basename $0` mac' == Mac OS X"

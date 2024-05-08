@@ -15,3 +15,5 @@ set TOOLS=../../bin;../../win-sdk/bin
 set PATH=%TOOLS%;%PATH%
 bash.exe build.sh win
 @endlocal
+
+pause

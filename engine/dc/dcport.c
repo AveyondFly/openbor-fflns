@@ -42,7 +42,7 @@ int main(int argc, char** argv)
 {
 	setSystemRam();
 	getRamStatus(BYTES);
-	packfile_mode(0);
+	pak_set_mode(0);
 	if((cd_lba = gdrom_init()) <= 0)
 	{
 		printf("gdrom_init failed\n");

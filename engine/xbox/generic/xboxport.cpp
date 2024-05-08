@@ -1186,7 +1186,7 @@ void CXBoxSample::initConsole( UINT32 idx, int isFavorite, int forceConfig )
 
 
 	xbox_init();
-	packfile_mode(0);
+	pak_set_mode(0);
 	openborMain(0,NULL);
 }
 

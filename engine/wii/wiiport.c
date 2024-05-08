@@ -80,7 +80,7 @@ int main(int argc, char *argv[])
 #endif
 
 	setSystemRam();
-	packfile_mode(0);
+	pak_set_mode(0);
 
 #if 0
 	strncpy(rootDir, argv[0], strrchr(argv[0], '/') - argv[0]);

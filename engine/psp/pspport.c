@@ -150,7 +150,7 @@ int main(int argc, char *argv[])
 	if(getHardwareModel()==1 && (status = pspSdkLoadStartModule("/Modules/dvemgr.prx", PSP_MEMORY_PARTITION_KERNEL)) < 0) goto error_loading_prx_modules;
 
 	setSystemRam();
-	packfile_mode(0);
+	pak_set_mode(0);
 	loadsettings();
 	setGraphicsTVOverScan(savedata.overscan[0], savedata.overscan[1], savedata.overscan[2], savedata.overscan[3]);
 	initGraphics(savedata.usetv, PIXEL_32);

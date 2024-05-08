@@ -44,7 +44,7 @@ int main(int argc, char *argv[])
 
     video_init();
 
-    packfile_mode(0);
+    pak_set_mode(0);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
 
     strcpy(rootDir, "ux0:/data/OpenBOR-LNS/");

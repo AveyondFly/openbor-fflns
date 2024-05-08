@@ -170,13 +170,13 @@ static int loadwave(char *filename, char *packname, samplestruct *buf, unsigned 
         return 0;
     }
 
-    if((handle = openpackfile(filename, packname)) == -1)
+    if((handle = pak_open(filename, packname)) == -1)
     {
         return 0;
     }
-    if(readpackfile(handle, &riffheader, sizeof(riffheader)) != sizeof(riffheader))
+    if(pak_read(handle, &riffheader, sizeof(riffheader)) != sizeof(riffheader))
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
@@ -186,7 +186,7 @@ static int loadwave(char *filename, char *packname, samplestruct *buf, unsigned 
 
     if(riffheader.riff != HEX_RIFF || riffheader.type != HEX_WAVE)
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
@@ -194,21 +194,21 @@ static int loadwave(char *filename, char *packname, samplestruct *buf, unsigned 
     // Search for format tag
     while(rifftag.tag != HEX_fmt)
     {
-        if(readpackfile(handle, &rifftag, sizeof(rifftag)) != sizeof(rifftag))
+        if(pak_read(handle, &rifftag, sizeof(rifftag)) != sizeof(rifftag))
         {
-            closepackfile(handle);
+            pak_close(handle);
             return 0;
         }
         rifftag.tag = SwapLSB32(rifftag.tag);
         rifftag.size = SwapLSB32(rifftag.size);
         if(rifftag.tag != HEX_fmt)
         {
-            seekpackfile(handle, rifftag.size, SEEK_CUR);
+            pak_seek(handle, rifftag.size, SEEK_CUR);
         }
     }
-    if(readpackfile(handle, &fmt, sizeof(fmt)) != sizeof(fmt))
+    if(pak_read(handle, &fmt, sizeof(fmt)) != sizeof(fmt))
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
@@ -221,12 +221,12 @@ static int loadwave(char *filename, char *packname, samplestruct *buf, unsigned 
 
     if(rifftag.size > sizeof(fmt))
     {
-        seekpackfile(handle, rifftag.size - sizeof(fmt), SEEK_CUR);
+        pak_seek(handle, rifftag.size - sizeof(fmt), SEEK_CUR);
     }
 
     if(fmt.format != FMT_PCM || (fmt.channels != 1 && fmt.channels != 2) || (fmt.samplebits != 8 && fmt.samplebits != 16))
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
     mulbytes = (fmt.samplebits == 16 ? 2 : 1);
@@ -235,16 +235,16 @@ static int loadwave(char *filename, char *packname, samplestruct *buf, unsigned 
     // Search for data tag
     while(rifftag.tag != HEX_data)
     {
-        if(readpackfile(handle, &rifftag, sizeof(rifftag)) != sizeof(rifftag))
+        if(pak_read(handle, &rifftag, sizeof(rifftag)) != sizeof(rifftag))
         {
-            closepackfile(handle);
+            pak_close(handle);
             return 0;
         }
         rifftag.tag = SwapLSB32(rifftag.tag);
         rifftag.size = SwapLSB32(rifftag.size);
         if(rifftag.tag != HEX_data)
         {
-            seekpackfile(handle, rifftag.size, SEEK_CUR);
+            pak_seek(handle, rifftag.size, SEEK_CUR);
         }
     }
 
@@ -254,7 +254,7 @@ static int loadwave(char *filename, char *packname, samplestruct *buf, unsigned 
     }
     if((buf->sampleptr = malloc(maxsize + 8)) == NULL)
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
     if(fmt.samplebits == 8)
@@ -266,18 +266,18 @@ static int loadwave(char *filename, char *packname, samplestruct *buf, unsigned 
         memset(buf->sampleptr, 0x80, maxsize + 8);
     }
 
-    if( readpackfile(handle, buf->sampleptr, maxsize) != (int)maxsize)
+    if( pak_read(handle, buf->sampleptr, maxsize) != (int)maxsize)
     {
         if(buf->sampleptr != NULL)
         {
             free(buf->sampleptr);
             buf->sampleptr = NULL;
         }
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
-    closepackfile(handle);
+    pak_close(handle);
 
     buf->soundlen = maxsize / mulbytes;
     buf->bits = fmt.samplebits;
@@ -864,7 +864,7 @@ void sound_close_adpcm()
     // Close file...
     if(adpcm_handle >= 0)
     {
-        closepackfile(adpcm_handle);
+        pak_close(adpcm_handle);
     }
     adpcm_handle = -1;
 
@@ -909,14 +909,14 @@ int sound_open_adpcm(char *filename, char *packname, int volume, int loop, u32 m
     sound_close_music();
 
     // Open file, etcetera
-    adpcm_handle = openpackfile(filename, packname);
+    adpcm_handle = pak_open(filename, packname);
     if(adpcm_handle < 0)
     {
         return 0;
     }
 
     // Read header
-    if(readpackfile(adpcm_handle, &borhead, sizeof(bor_header)) != sizeof(bor_header))
+    if(pak_read(adpcm_handle, &borhead, sizeof(bor_header)) != sizeof(bor_header))
     {
         goto error_exit;
     }
@@ -940,7 +940,7 @@ int sound_open_adpcm(char *filename, char *packname, int volume, int loop, u32 m
         goto error_exit;
     }
     // Seek to beginning of data
-    if(seekpackfile(adpcm_handle, borhead.datastart, SEEK_SET) != borhead.datastart)
+    if(pak_seek(adpcm_handle, borhead.datastart, SEEK_SET) != borhead.datastart)
     {
         goto error_exit;
     }
@@ -976,7 +976,7 @@ int sound_open_adpcm(char *filename, char *packname, int volume, int loop, u32 m
     return 1;
 error_exit:
     sound_close_music();
-    closepackfile(adpcm_handle);
+    pak_close(adpcm_handle);
     return 0;
 }
 
@@ -1038,7 +1038,7 @@ void sound_update_adpcm()
                 }
                 else
                 {
-                    readsamples = readpackfile(adpcm_handle, adpcm_inbuf, MUSIC_BUF_SIZE / 2) * 2;
+                    readsamples = pak_read(adpcm_handle, adpcm_inbuf, MUSIC_BUF_SIZE / 2) * 2;
                     if(readsamples <= 0)
                     {
                         // EOF
@@ -1053,9 +1053,9 @@ void sound_update_adpcm()
             else while(samples < MUSIC_BUF_SIZE)
                 {
                     samples_to_read = MUSIC_BUF_SIZE - samples;
-                    if(!loop_state_set && seekpackfile(adpcm_handle, 0, SEEK_CUR) <= (borhead.datastart + loop_offset) && seekpackfile(adpcm_handle, 0, SEEK_CUR) > (borhead.datastart + loop_offset - samples_to_read / 2))
+                    if(!loop_state_set && pak_seek(adpcm_handle, 0, SEEK_CUR) <= (borhead.datastart + loop_offset) && pak_seek(adpcm_handle, 0, SEEK_CUR) > (borhead.datastart + loop_offset - samples_to_read / 2))
                     {
-                        readsamples = readpackfile(adpcm_handle, adpcm_inbuf, borhead.datastart + loop_offset - seekpackfile(adpcm_handle, 0, SEEK_CUR)) * 2;
+                        readsamples = pak_read(adpcm_handle, adpcm_inbuf, borhead.datastart + loop_offset - pak_seek(adpcm_handle, 0, SEEK_CUR)) * 2;
                         adpcm_decode(adpcm_inbuf, outptr, readsamples / 2, musicchannel.channels);
                         loop_valprev[0] = adpcm_valprev(0);
                         loop_index[0] = adpcm_index(0);
@@ -1070,7 +1070,7 @@ void sound_update_adpcm()
                     }
                     else
                     {
-                        readsamples = readpackfile(adpcm_handle, adpcm_inbuf, samples_to_read / 2) * 2;
+                        readsamples = pak_read(adpcm_handle, adpcm_inbuf, samples_to_read / 2) * 2;
                         if(readsamples < 0)
                         {
                             // Error
@@ -1086,14 +1086,14 @@ void sound_update_adpcm()
                         if(readsamples < samples_to_read)
                         {
                             // At start of data already?
-                            if(seekpackfile(adpcm_handle, 0, SEEK_CUR) == borhead.datastart)
+                            if(pak_seek(adpcm_handle, 0, SEEK_CUR) == borhead.datastart)
                             {
                                 // Must be some error
                                 sound_close_music();
                                 return;
                             }
                             // Seek to beginning of data
-                            if(seekpackfile(adpcm_handle, borhead.datastart + loop_offset, SEEK_SET) != borhead.datastart + loop_offset)
+                            if(pak_seek(adpcm_handle, borhead.datastart + loop_offset, SEEK_SET) != borhead.datastart + loop_offset)
                             {
                                 sound_close_music();
                                 return;
@@ -1156,7 +1156,7 @@ int current_section, ogg_handle;
 // I/O functions used by libvorbisfile
 size_t readpackfile_callback(void *buf, size_t len, size_t nmembers, int *handle)
 {
-    return readpackfile(*handle, buf, (int)(len * nmembers));
+    return pak_read(*handle, buf, (int)(len * nmembers));
 }
 int closepackfile_callback(void *ptr)
 {
@@ -1164,15 +1164,15 @@ int closepackfile_callback(void *ptr)
     printf ("closepack cb %d\n", *(int *)ptr);
 #endif
 
-    return closepackfile(*(int *)ptr);
+    return pak_close(*(int *)ptr);
 }
 int seekpackfile_callback(int *handle, ogg_int64_t offset, int whence)
 {
-    return seekpackfile(*handle, (int)offset, whence);
+    return pak_seek(*handle, (int)offset, whence);
 }
 int tellpackfile_callback(int *handle)
 {
-    return seekpackfile(*handle, 0, SEEK_CUR);
+    return pak_seek(*handle, 0, SEEK_CUR);
 }
 
 void sound_close_ogg()
@@ -1223,7 +1223,7 @@ int sound_open_ogg(char *filename, char *packname, int volume, int loop, u32 mus
     printf("trying to open OGG file %s from %s, vol %d, loop %d, ofs %u\n", filename, packname, volume, loop, music_offset);
 #endif
     // Open file, etcetera
-    ogg_handle = openpackfile(filename, packname);
+    ogg_handle = pak_open(filename, packname);
 #ifdef VERBOSE
     printf ("ogg handle %d\n", ogg_handle);
 #endif
@@ -1287,7 +1287,7 @@ int sound_open_ogg(char *filename, char *packname, int volume, int loop, u32 mus
     return 1;
 
 error_exit:
-    closepackfile(ogg_handle);
+    pak_close(ogg_handle);
     return 0;
 
 }

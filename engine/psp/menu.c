@@ -73,7 +73,7 @@ void StopBGM()
 
 void PlayBGM()
 {
-	bgmPlay = packfile_music_play(filelist, bgmLoop, dListCurrentPosition, dListScrollPosition);
+	bgmPlay = pak_music_play(filelist, bgmLoop, dListCurrentPosition, dListScrollPosition);
 }
 
 Image *getPreview(char *filename)
@@ -234,7 +234,7 @@ static int findPaks(void)
    	{
 		while((ds = readdir(dp)) != NULL)
 		{
-			if(packfile_supported(ds->d_name))
+			if(pak_is_supported(ds->d_name))
 			{
 				fileliststruct *copy = NULL;
 				if(filelist == NULL) filelist = malloc(sizeof(fileliststruct));
@@ -756,7 +756,7 @@ void menu(char *path)
 		sortList();
 		getAllLogs();
 		//getAllPreviews();
-		packfile_music_read(filelist, dListTotal);
+		pak_music_read(filelist, dListTotal);
 		sound_init(12);
 		sound_start_playback(savedata.soundbits, savedata.soundrate);
 

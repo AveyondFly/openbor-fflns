@@ -53,7 +53,7 @@ int video_copy_screen(s_screen* src)
 	int h=height;
 	SDL_Surface* ds = bpp>1?surface:screen;
 
-	filecache_process();
+	// filecache_process();
 
 	// Copy to linear video ram
 	sp = (unsigned char*)src->data;

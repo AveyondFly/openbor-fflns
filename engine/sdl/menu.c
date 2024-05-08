@@ -178,7 +178,7 @@ static int findPaks(void)
    	{
 		while((ds = readdir(dp)) != NULL)
 		{
-			if(packfile_supported(ds->d_name))
+			if(pak_is_supported(ds->d_name))
 			{
 				fileliststruct *copy = NULL;
 				if(filelist == NULL) filelist = malloc(sizeof(fileliststruct));
@@ -277,6 +277,25 @@ static s_screen *getPreview(char *filename)
 	return scale;
 }
 
+static void getAllPreviews()
+{
+	int i;
+	for(i=0; i<dListTotal; i++)
+	{
+		filelist[i].preview = getPreview(filelist[i].filename);
+	}
+}
+
+static void freeAllPreviews()
+{
+	int i;
+	for(i=0; i<dListTotal; i++)
+	{
+		if(filelist[i].preview != NULL)
+			freescreen(&filelist[i].preview);
+	}
+}
+
 static void StopBGM()
 {
 	sound_close_music();
@@ -285,7 +304,7 @@ static void StopBGM()
 
 static void PlayBGM()
 {
-	bgmPlay = packfile_music_play(filelist, bgmLoop, dListCurrentPosition, dListScrollPosition);
+	bgmPlay = pak_music_play(filelist, bgmLoop, dListCurrentPosition, dListScrollPosition);
 }
 
 static int ControlMenu()
@@ -520,6 +539,7 @@ static void drawMenu()
 			{
 				shift = 2;
 				colors = RED;
+				// Image = filelist[list+dListScrollPosition].preview;
 				Image = getPreview(filelist[list+dListScrollPosition].filename);
 			}
 			printText((isWide ? 30 : 7) + shift, (isWide ? 33 : 22)+(11*list) , colors, 0, 0, "%s", listing);
@@ -541,7 +561,7 @@ static void drawMenu()
 	printText((isWide ? 390 : 244),(isWide ? 251 : 226), WHITE, 0, 0, "%s: Quit Game", control_getkeyname(savedata.keys[0][SDID_SPECIAL]));
 #endif
 	//CRxTRDude - Fixed the placement of these texts and appropriately changed the site for Chrono Crash
-  printText((isWide ? 320 : 188),(isWide ? 175 : 158), BLACK, 0, 0, "www.chronocrash.com");
+  	printText((isWide ? 320 : 188),(isWide ? 175 : 158), BLACK, 0, 0, "www.chronocrash.com");
 	printText((isWide ? 322 : 190),(isWide ? 185 : 168), BLACK, 0, 0, "www.SenileTeam.com");
 
 #ifdef SPK_SUPPORTED
@@ -715,7 +735,8 @@ void Menu()
 	{
 		sortList();
 		getAllLogs();
-		packfile_music_read(filelist, dListTotal);
+		// getAllPreviews();
+		pak_music_read(filelist, dListTotal);
 		initMenu(1);
 		drawMenu();
 		pControl = ControlMenu;
@@ -766,6 +787,7 @@ void Menu()
             blit_video_menu(vscreen);
 		}
 		freeAllLogs();
+		// freeAllPreviews();
 		termMenu();
 		if(ctrl == 2)
 		{

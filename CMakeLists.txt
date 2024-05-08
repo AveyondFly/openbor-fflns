@@ -152,7 +152,7 @@ if (BUILD_PSP2)
             FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/livearea/contents/bg0.png sce_sys/livearea/contents/bg0.png
             FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
             FILE ${CMAKE_SOURCE_DIR}/engine/resources/vita/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
-            FILE ${CMAKE_SOURCE_DIR}/engine/resources/font.ttf data/font.ttf)
+            FILE ${CMAKE_SOURCE_DIR}/engine/resources/font.ttf resources/font.ttf)
 
     add_custom_target(libvita2d
         cd ${CMAKE_SOURCE_DIR}/engine/vita/libvita2d/libvita2d && make

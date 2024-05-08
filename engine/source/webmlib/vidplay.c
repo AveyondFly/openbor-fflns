@@ -82,7 +82,7 @@ static int quit_video;
 
 int webm_read(void *buffer, size_t length, void *userdata)
 {
-    int bytesRead = readpackfile((int)(size_t)userdata, buffer, length);
+    int bytesRead = pak_read((int)(size_t)userdata, buffer, length);
     if (bytesRead < 0) return -1;
     else if (bytesRead == 0) return 0;
     else return 1;
@@ -90,12 +90,12 @@ int webm_read(void *buffer, size_t length, void *userdata)
 
 int webm_seek(int64_t offset, int whence, void *userdata)
 {
-    return seekpackfile((int)(size_t)userdata, (int)offset, whence);
+    return pak_seek((int)(size_t)userdata, (int)offset, whence);
 }
 
 int64_t webm_tell(void *userdata)
 {
-    return seekpackfile((int)(size_t)userdata, 0, SEEK_CUR);
+    return pak_seek((int)(size_t)userdata, 0, SEEK_CUR);
 }
 
 FixedSizeQueue *queue_init(int max_size)
@@ -509,7 +509,7 @@ webm_context *webm_start_playback(const char *path, int volume)
     io.tell = webm_tell;
 
     // open video file
-    ctx->packhandle = openpackfile(path, packfile);
+    ctx->packhandle = pak_open(path, packfile);
     if(ctx->packhandle < 0)
     {
         printf("Error: Unable to open file %s for playback\n", path);
@@ -577,7 +577,7 @@ webm_context *webm_start_playback(const char *path, int volume)
 error3:
     nestegg_destroy(ctx->nestegg_ctx);
 error2:
-    closepackfile(ctx->packhandle);
+    pak_close(ctx->packhandle);
 error1:
     free(ctx);
     return NULL;
@@ -592,7 +592,7 @@ void webm_close(webm_context *ctx)
     if (ctx->the_audio_thread) thread_join(ctx->the_audio_thread);
     if (ctx->audio_track >= 0) close_audio(&(ctx->audio_ctx));
     nestegg_destroy(ctx->nestegg_ctx);
-    closepackfile(ctx->packhandle);
+    pak_close(ctx->packhandle);
     free(ctx);
 }
 

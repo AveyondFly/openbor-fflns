@@ -39,7 +39,7 @@ List imports; // values are ImportNode*; names are lowercased, forward-slashed p
  */
 char *readscript(const char *path)
 {
-    int handle = openpackfile(path, packfile);
+    int handle = pak_open(path, packfile);
     int size;
     char *buffer = NULL;
 
@@ -47,7 +47,7 @@ char *readscript(const char *path)
     {
         goto error;
     }
-    size = seekpackfile(handle, 0, SEEK_END);
+    size = pak_seek(handle, 0, SEEK_END);
     if(size < 0)
     {
         goto error;
@@ -58,15 +58,15 @@ char *readscript(const char *path)
         goto error;
     }
 
-    if(seekpackfile(handle, 0, SEEK_SET) < 0)
+    if(pak_seek(handle, 0, SEEK_SET) < 0)
     {
         goto error;
     }
-    if(readpackfile(handle, buffer, size) < 0)
+    if(pak_read(handle, buffer, size) < 0)
     {
         goto error;
     }
-    closepackfile(handle);
+    pak_close(handle);
     buffer[size] = '\0';
     return buffer;
 
@@ -79,7 +79,7 @@ error:
     }
     if(handle >= 0)
     {
-        closepackfile(handle);
+        pak_close(handle);
     }
     return NULL;
 }

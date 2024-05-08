@@ -104,7 +104,7 @@ int main(int argc, char *argv[])
 	setSystemRam();
 	initSDL();
 
-	packfile_mode(0);
+	pak_set_mode(0);
 
 #ifdef ANDROID
 	strcpy(rootDir, "/mnt/sdcard/OpenBOR-LNS/");

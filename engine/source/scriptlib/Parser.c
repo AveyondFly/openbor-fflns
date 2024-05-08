@@ -74,7 +74,7 @@ void Parser_ParseText(Parser *pparser, pp_context *pcontext, List *pIList, LPSTR
     //Make sure we're pointing at the end of that list
     List_GotoLast(pparser->pIList);
 
-    if(!pparser->isImport && testpackfile("data/scripts/openbor.h", packfile) >= 0)
+    if(!pparser->isImport && pak_test("data/scripts/openbor.h", packfile) >= 0)
     {
         pp_parser_include(&pparser->theLexer.preprocessor, "data/scripts/openbor.h");
     }

@@ -85,18 +85,18 @@ static int openbmp(char *filename, char *packfilename)
     unsigned char mybmpheader[0x36];
 #endif
 
-    if((handle = openpackfile(filename, packfilename)) == -1)
+    if((handle = pak_open(filename, packfilename)) == -1)
     {
         return 0;
     }
 #if DC || GP2X || SYMBIAN
-    if(readpackfile(handle, &mybmpheader, 0x36) != 0x36)
+    if(pak_read(handle, &mybmpheader, 0x36) != 0x36)
     {
 #else
-    if(readpackfile(handle, &bmp_header, sizeof(s_bmpheader)) != sizeof(s_bmpheader))
+    if(pak_read(handle, &bmp_header, sizeof(s_bmpheader)) != sizeof(s_bmpheader))
     {
 #endif
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
@@ -125,7 +125,7 @@ static int openbmp(char *filename, char *packfilename)
 
     if(bmp_header.bm != 0x4D42 || bmp_header.bpp != 8 || bmp_header.compression)
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
     res[0] = bmp_header.xsize;
@@ -147,16 +147,16 @@ static int readbmp(unsigned char *buf, unsigned char *pal, int maxwidth, int max
         while(y < maxheight && y < bmp_header.ysize)
         {
             linebuffer = buf + y * maxwidth;
-            seekpackfile(handle, bmp_header.picstart + ((bmp_header.ysize - y - 1)*bmp_header.xsize), SEEK_SET);
-            readpackfile(handle, linebuffer, bmp_header.xsize);
+            pak_seek(handle, bmp_header.picstart + ((bmp_header.ysize - y - 1)*bmp_header.xsize), SEEK_SET);
+            pak_read(handle, linebuffer, bmp_header.xsize);
             ++y;
         }
     }
 
     if(pal && (linebuffer = (unsigned char *)malloc(1024)))
     {
-        seekpackfile(handle, bmp_header.picstart - 1024, SEEK_SET);
-        readpackfile(handle, linebuffer, 1024);
+        pak_seek(handle, bmp_header.picstart - 1024, SEEK_SET);
+        pak_read(handle, linebuffer, 1024);
         if(pb == 512) // 16bit 565
         {
             for(s = 0, d = 0; s < 1024; s += 4, d += 2)
@@ -188,7 +188,7 @@ static int readbmp(unsigned char *buf, unsigned char *pal, int maxwidth, int max
 }
 
 //static void closebmp(){
-//	closepackfile(handle);
+//	pak_close(handle);
 //	handle = -1;
 //}
 
@@ -200,7 +200,7 @@ static png_bytep *row_pointers = NULL;
 
 static void png_read_fn(png_structp pngp, png_bytep outp, png_size_t size)
 {
-    readpackfile(*(int *)(png_get_io_ptr(pngp)), outp, size);
+    pak_read(*(int *)(png_get_io_ptr(pngp)), outp, size);
 }
 
 static void png_read_destroy_all()
@@ -230,7 +230,7 @@ static void closepng()
     png_height = 0;
     if(handle >= 0)
     {
-        closepackfile(handle);
+        pak_close(handle);
     }
     handle = -1;
 }
@@ -240,12 +240,12 @@ static int openpng(char *filename, char *packfilename)
     unsigned char header[8];    // 8 is the maximum size that can be checked
     int y;
 
-    if((handle = openpackfile(filename, packfilename)) == -1)
+    if((handle = pak_open(filename, packfilename)) == -1)
     {
         goto openpng_abort;
     }
 
-    if(readpackfile(handle, header, 8) != 8)
+    if(pak_read(handle, header, 8) != 8)
     {
         goto openpng_abort;
     }
@@ -392,7 +392,7 @@ static gifheaderstruct gif_header;
 static unsigned char readbyte(int handle)
 {
     unsigned char c = 0;
-    readpackfile(handle, &c, 1);
+    pak_read(handle, &c, 1);
     return c;
 }
 
@@ -454,7 +454,7 @@ static int decodegifblock(int handle, unsigned char *buf, int width, int height,
         if(bitsleft == 8)
         {
             if(++p >= q && (((blocksize = (unsigned char)readbyte(handle)) < 1) ||
-                            (q = (p = b) + readpackfile(handle, b, blocksize)) < (b + blocksize)))
+                            (q = (p = b) + pak_read(handle, b, blocksize)) < (b + blocksize)))
             {
                 return 0;        // Unexpected EOF
             }
@@ -469,7 +469,7 @@ static int decodegifblock(int handle, unsigned char *buf, int width, int height,
         else
         {
             if(++p >= q && (((blocksize = (unsigned char)readbyte(handle)) < 1) ||
-                            (q = (p = b) + readpackfile(handle, b, blocksize)) < (b + blocksize)))
+                            (q = (p = b) + pak_read(handle, b, blocksize)) < (b + blocksize)))
             {
                 return 0;        // Unexpected EOF
             }
@@ -482,7 +482,7 @@ static int decodegifblock(int handle, unsigned char *buf, int width, int height,
             else
             {
                 if(++p >= q && (((blocksize = (unsigned char)readbyte(handle)) < 1) ||
-                                (q = (p = b) + readpackfile(handle, b, blocksize)) < (b + blocksize)))
+                                (q = (p = b) + pak_read(handle, b, blocksize)) < (b + blocksize)))
                 {
                     return 0;    // Unexpected EOF
                 }
@@ -586,32 +586,32 @@ static void passgifblock(int handle)
     // Skip all contained blocks
     while((len = readbyte(handle)) != 0)
     {
-        seekpackfile(handle, len, SEEK_CUR);
+        pak_seek(handle, len, SEEK_CUR);
     }
 }
 
 static int opengif(char *filename, char *packfilename)
 {
 
-    if((handle = openpackfile(filename, packfilename)) == -1)
+    if((handle = pak_open(filename, packfilename)) == -1)
     {
         return 0;
     }
 
 #if DC || GP2X || SYMBIAN
-    if(readpackfile(handle, &gif_header, sizeof_gifheaderstruct) != sizeof_gifheaderstruct)
+    if(pak_read(handle, &gif_header, sizeof_gifheaderstruct) != sizeof_gifheaderstruct)
     {
 #else
-    if(readpackfile(handle, &gif_header, sizeof(gifheaderstruct)) != sizeof(gifheaderstruct))
+    if(pak_read(handle, &gif_header, sizeof(gifheaderstruct)) != sizeof(gifheaderstruct))
     {
 #endif
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
     if(gif_header.magic[0] != 'G' || gif_header.magic[1] != 'I' || gif_header.magic[2] != 'F')
     {
         // Not a GIF file!
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
@@ -649,7 +649,7 @@ static int readgif(unsigned char *buf, unsigned char *pal, int maxwidth, int max
             if(pb == 512) // 16bit 565
             {
                 pbuf = malloc(768);
-                if(readpackfile(handle, pbuf, numcolours * 3) != numcolours * 3)
+                if(pak_read(handle, pbuf, numcolours * 3) != numcolours * 3)
                 {
                     free(pbuf);
                     pbuf = NULL;
@@ -664,7 +664,7 @@ static int readgif(unsigned char *buf, unsigned char *pal, int maxwidth, int max
             }
             else if(pb == 768) // 24bit
             {
-                if(readpackfile(handle, pal, numcolours * 3) != numcolours * 3)
+                if(pak_read(handle, pal, numcolours * 3) != numcolours * 3)
                 {
                     return 0;
                 }
@@ -672,7 +672,7 @@ static int readgif(unsigned char *buf, unsigned char *pal, int maxwidth, int max
             else if(pb == 1024) // 32bit
             {
                 pbuf = malloc(768);
-                if(readpackfile(handle, pbuf, numcolours * 3) != numcolours * 3)
+                if(pak_read(handle, pbuf, numcolours * 3) != numcolours * 3)
                 {
                     free(pbuf);
                     pbuf = NULL;
@@ -688,7 +688,7 @@ static int readgif(unsigned char *buf, unsigned char *pal, int maxwidth, int max
         }
         else
         {
-            seekpackfile(handle, numcolours * 3, SEEK_CUR);
+            pak_seek(handle, numcolours * 3, SEEK_CUR);
         }
     }
 
@@ -700,7 +700,7 @@ static int readgif(unsigned char *buf, unsigned char *pal, int maxwidth, int max
     // step through the blocks while(c==',' || c=='!' || c==0)
     while(!done)
     {
-        if(readpackfile(handle, &c, 1) != 1)
+        if(pak_read(handle, &c, 1) != 1)
         {
             break;
         }
@@ -709,10 +709,10 @@ static int readgif(unsigned char *buf, unsigned char *pal, int maxwidth, int max
         case ',':        // An image block
 
 #if DC || GP2X || SYMBIAN
-            if(readpackfile(handle, &iblock, sizeof_iblock) != sizeof_iblock)
+            if(pak_read(handle, &iblock, sizeof_iblock) != sizeof_iblock)
             {
 #else
-            if(readpackfile(handle, &iblock, sizeof(iblock)) != sizeof(iblock))
+            if(pak_read(handle, &iblock, sizeof(iblock)) != sizeof(iblock))
             {
 #endif
                 return 0;
@@ -729,19 +729,19 @@ static int readgif(unsigned char *buf, unsigned char *pal, int maxwidth, int max
                 if(pal)
                 {
                     i = 3 * (1 << ((iblock.flags & 0x0007) + 1));
-                    if(readpackfile(handle, pal, i) != numcolours)
+                    if(pak_read(handle, pal, i) != numcolours)
                     {
                         return 0;
                     }
                 }
                 else
                 {
-                    seekpackfile(handle, numcolours * 3, SEEK_CUR);
+                    pak_seek(handle, numcolours * 3, SEEK_CUR);
                 }
             }
 
             // get the initial LZW code bits
-            if(readpackfile(handle, &c, 1) != 1)
+            if(pak_read(handle, &c, 1) != 1)
             {
                 return 0;
             }
@@ -791,13 +791,13 @@ static s_pcxheader pcx_header;
 
 static int openpcx(char *filename, char *packname)
 {
-    if((handle = openpackfile(filename, packname)) == -1)
+    if((handle = pak_open(filename, packname)) == -1)
     {
         return 0;
     }
-    if(readpackfile(handle, &pcx_header, 128) != 128)
+    if(pak_read(handle, &pcx_header, 128) != 128)
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
@@ -812,7 +812,7 @@ static int openpcx(char *filename, char *packname)
 
     if(pcx_header.colorplanes == 3)
     {
-        closepackfile(handle);
+        pak_close(handle);
         return 0;
     }
 
@@ -851,9 +851,9 @@ static int readpcx(unsigned char *buf, unsigned char *pal, int maxwidth, int max
         while(y <= pcx_header.ymax && y < maxheight)
         {
 
-            seekpackfile(handle, 128 + spos, SEEK_SET);
+            pak_seek(handle, 128 + spos, SEEK_SET);
 
-            if((readpackfile(handle, codebuffer, 64000)) == -1)
+            if((pak_read(handle, codebuffer, 64000)) == -1)
             {
                 free(codebuffer);
                 codebuffer = NULL;
@@ -909,11 +909,11 @@ static int readpcx(unsigned char *buf, unsigned char *pal, int maxwidth, int max
 
     if(pal)
     {
-        seekpackfile(handle, -768, SEEK_END);
+        pak_seek(handle, -768, SEEK_END);
         if(pb == 512) // 16bit 565
         {
             pbuf = malloc(768);
-            if(readpackfile(handle, pbuf, 768) != 768)
+            if(pak_read(handle, pbuf, 768) != 768)
             {
                 free(pbuf);
                 pbuf = NULL;
@@ -928,7 +928,7 @@ static int readpcx(unsigned char *buf, unsigned char *pal, int maxwidth, int max
         }
         else if(pb == 768) // 24bit
         {
-            if(readpackfile(handle, pal, 768) != 768)
+            if(pak_read(handle, pal, 768) != 768)
             {
                 return 0;
             }
@@ -936,7 +936,7 @@ static int readpcx(unsigned char *buf, unsigned char *pal, int maxwidth, int max
         else if(pb == 1024) // 32bit
         {
             pbuf = malloc(768);
-            if(readpackfile(handle, pbuf, 768) != 768)
+            if(pak_read(handle, pbuf, 768) != 768)
             {
                 free(pbuf);
                 pbuf = NULL;
@@ -954,7 +954,7 @@ static int readpcx(unsigned char *buf, unsigned char *pal, int maxwidth, int max
 }
 
 //static void closepcx(){
-//    closepackfile(handle);
+//    pak_close(handle);
 //    handle = -1;
 //}
 
@@ -1072,7 +1072,7 @@ static void closeimage()
     {
         if(handle > 0)
         {
-            closepackfile(handle);
+            pak_close(handle);
         }
         handle = -1;
     }
@@ -1137,24 +1137,24 @@ int loadscreen32(char *filename, char *packfile, s_screen **screen)
         freescreen(screen);
     }
 
-    if((handle = openpackfile(filename, packfile)) == -1)
+    if((handle = pak_open(filename, packfile)) == -1)
     {
         sprintf(fnam, "%s.png", filename);
-        if((handle = openpackfile(fnam, packfile)) == -1)
+        if((handle = pak_open(fnam, packfile)) == -1)
         {
             return 0;
         }
     }
-    filesize = seekpackfile(handle, 0, SEEK_END);
+    filesize = pak_seek(handle, 0, SEEK_END);
     data = malloc(filesize);
-    assert(seekpackfile(handle, 0, SEEK_SET) == 0);
-    if (!data || readpackfile(handle, data, filesize) != filesize)
+    assert(pak_seek(handle, 0, SEEK_SET) == 0);
+    if (!data || pak_read(handle, data, filesize) != filesize)
     {
-        closepackfile(handle);
+        pak_close(handle);
         free(data);
         return 0;
     }
-    closepackfile(handle);
+    pak_close(handle);
 
     (*screen) = pngToScreen(data);
     free(data);

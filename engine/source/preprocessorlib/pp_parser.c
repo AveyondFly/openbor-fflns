@@ -28,17 +28,16 @@
 
 #if PP_TEST // using pp_test.c to test the preprocessor functionality; OpenBOR functionality is not available
 #undef printf
-#define openpackfile(fname, pname)    ((int)fopen(fname, "rb"))
-#define readpackfile(hnd, buf, len)    fread(buf, 1, len, (FILE*)hnd)
-#define seekpackfile(hnd, loc, md)    fseek((FILE*)hnd, loc, md)
-#define tellpackfile(hnd)            ftell((FILE*)hnd)
-#define closepackfile(hnd)            fclose((FILE*)hnd)
+#define pak_open(fname, pname)    ((int)fopen(fname, "rb"))
+#define pak_read(hnd, buf, len)    fread(buf, 1, len, (FILE*)hnd)
+#define pak_seek(hnd, loc, md)    fseek((FILE*)hnd, loc, md)
+#define pak_tell(hnd)            ftell((FILE*)hnd)
+#define pak_close(hnd)            fclose((FILE*)hnd)
 #define printf(msg, args...)        fprintf(stderr, msg, ##args)
 #define borShutdown(ret, msg, args...) { fprintf(stderr, msg, ##args); exit(ret); }
 extern char *get_full_path(char *filename);
 #else // otherwise, we can use OpenBOR functionality like writeToLogFile
 #include "packfile.h"
-#define tellpackfile(hnd)            seekpackfile(hnd, 0, SEEK_CUR)
 #endif
 
 /**
@@ -923,7 +922,7 @@ HRESULT pp_parser_include(pp_parser *self, char *filename)
 #endif
 
     // Open the file
-    handle = openpackfile(filename, packfile);
+    handle = pak_open(filename, packfile);
 #if PP_TEST
     if(!handle)
 #else
@@ -934,17 +933,17 @@ HRESULT pp_parser_include(pp_parser *self, char *filename)
     }
 
     // Determine the file's size
-    seekpackfile(handle, 0, SEEK_END);
-    length = tellpackfile(handle);
-    seekpackfile(handle, 0, SEEK_SET);
+    pak_seek(handle, 0, SEEK_END);
+    length = pak_tell(handle);
+    pak_seek(handle, 0, SEEK_SET);
 
     // Allocate a buffer for the file's contents
     buffer = malloc(length + 1);
     memset(buffer, 0, length + 1);
 
     // Read the file into the buffer
-    bytesRead = readpackfile(handle, buffer, length);
-    closepackfile(handle);
+    bytesRead = pak_read(handle, buffer, length);
+    pak_close(handle);
 
     if(bytesRead != length)
     {

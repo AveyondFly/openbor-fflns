@@ -914,25 +914,25 @@ int buffer_pakfile(char *filename, char **pbuffer, size_t *psize)
     printf("pakfile requested: %s.\n", filename); //ASDF
 #endif
 
-    if((handle = openpackfile(filename, packfile)) < 0)
+    if((handle = pak_open(filename, packfile)) < 0)
     {
 #ifdef VERBOSE
         printf("couldnt get handle!\n");
 #endif
         return 0;
     }
-    *psize = seekpackfile(handle, 0, SEEK_END);
-    seekpackfile(handle, 0, SEEK_SET);
+    *psize = pak_seek(handle, 0, SEEK_END);
+    pak_seek(handle, 0, SEEK_SET);
 
     *pbuffer = (char *)malloc(*psize + 1);
     if(*pbuffer == NULL)
     {
         *psize = 0;
-        closepackfile(handle);
+        pak_close(handle);
         borShutdown(1, "Can't create buffer for packfile '%s'", filename);
         return 0;
     }
-    if(readpackfile(handle, *pbuffer, *psize) != *psize)
+    if(pak_read(handle, *pbuffer, *psize) != *psize)
     {
         if(*pbuffer != NULL)
         {
@@ -940,12 +940,12 @@ int buffer_pakfile(char *filename, char **pbuffer, size_t *psize)
             *pbuffer = NULL;
             *psize = 0;
         }
-        closepackfile(handle);
+        pak_close(handle);
         borShutdown(1, "Can't read from packfile '%s'", filename);
         return 0;
     }
     (*pbuffer)[*psize] = 0;        // Terminate string (important!)
-    closepackfile(handle);
+    pak_close(handle);
     return 1;
 }
 
@@ -3464,7 +3464,7 @@ static int _load_palette32(unsigned char *palette, char *filename)
     int handle, i;
     unsigned *dp;
     unsigned char tpal[3];
-    handle = openpackfile(filename, packfile);
+    handle = pak_open(filename, packfile);
     if(handle < 0)
     {
         return 0;
@@ -3473,15 +3473,15 @@ static int _load_palette32(unsigned char *palette, char *filename)
     dp = (unsigned *)palette;
     for(i = 0; i < MAX_PAL_SIZE / 4; i++)
     {
-        if(readpackfile(handle, tpal, 3) != 3)
+        if(pak_read(handle, tpal, 3) != 3)
         {
-            closepackfile(handle);
+            pak_close(handle);
             return 0;
         }
         dp[i] = colour32(tpal[0], tpal[1], tpal[2]);
 
     }
-    closepackfile(handle);
+    pak_close(handle);
     dp[0] = 0;
 
     return 1;
@@ -4422,35 +4422,35 @@ void load_special_sprites()
 {
     memset(shadowsprites, -1, sizeof(*shadowsprites) * 6);
     golsprite = gosprite = -1;
-    if(testpackfile("data/sprites/shadow1.gif", packfile) >= 0)
+    if(pak_test("data/sprites/shadow1.gif", packfile) >= 0)
     {
         shadowsprites[0] = loadsprite("data/sprites/shadow1", 9, 3, pixelformat);
     }
-    if(testpackfile("data/sprites/shadow2.gif", packfile) >= 0)
+    if(pak_test("data/sprites/shadow2.gif", packfile) >= 0)
     {
         shadowsprites[1] = loadsprite("data/sprites/shadow2", 14, 5, pixelformat);
     }
-    if(testpackfile("data/sprites/shadow3.gif", packfile) >= 0)
+    if(pak_test("data/sprites/shadow3.gif", packfile) >= 0)
     {
         shadowsprites[2] = loadsprite("data/sprites/shadow3", 19, 6, pixelformat);
     }
-    if(testpackfile("data/sprites/shadow4.gif", packfile) >= 0)
+    if(pak_test("data/sprites/shadow4.gif", packfile) >= 0)
     {
         shadowsprites[3] = loadsprite("data/sprites/shadow4", 24, 8, pixelformat);
     }
-    if(testpackfile("data/sprites/shadow5.gif", packfile) >= 0)
+    if(pak_test("data/sprites/shadow5.gif", packfile) >= 0)
     {
         shadowsprites[4] = loadsprite("data/sprites/shadow5", 29, 9, pixelformat);
     }
-    if(testpackfile("data/sprites/shadow6.gif", packfile) >= 0)
+    if(pak_test("data/sprites/shadow6.gif", packfile) >= 0)
     {
         shadowsprites[5] = loadsprite("data/sprites/shadow6", 34, 11, pixelformat);
     }
-    if(testpackfile("data/sprites/arrow.gif", packfile) >= 0)
+    if(pak_test("data/sprites/arrow.gif", packfile) >= 0)
     {
         gosprite  = loadsprite("data/sprites/arrow", 35, 23, pixelformat);
     }
-    if(testpackfile("data/sprites/arrowl.gif", packfile) >= 0)
+    if(pak_test("data/sprites/arrowl.gif", packfile) >= 0)
     {
         golsprite = loadsprite("data/sprites/arrowl", 35, 23, pixelformat);
     }
@@ -15412,7 +15412,7 @@ void load_level(char *filename)
 
             if(holesprite < 0)
             {
-                if(testpackfile(value, packfile) >= 0)
+                if(pak_test(value, packfile) >= 0)
                 {
                     holesprite = loadsprite(value, 0, 0, pixelformat);    // ltb 1-18-05  load new hole sprite
                 }
@@ -35583,7 +35583,6 @@ void borShutdown(int status, char *msg, ...)
     {
         free(savelevel);
     }
-    freefilenamecache();
     ob_termtrans();
 
     // free input recorder
@@ -36064,7 +36063,7 @@ void gameover()
     {
         strcpy(tmpBuff, custScenes);
         strcat(tmpBuff, "gameover.txt");
-        if(testpackfile(tmpBuff, packfile) >= 0)
+        if(pak_test(tmpBuff, packfile) >= 0)
         {
             playscene(tmpBuff);
             done = 1;
@@ -36072,7 +36071,7 @@ void gameover()
     }
     else
     {
-        if(testpackfile("data/scenes/gameover.txt", packfile) >= 0)
+        if(pak_test("data/scenes/gameover.txt", packfile) >= 0)
         {
             playscene("data/scenes/gameover.txt");
             done = 1;
@@ -38064,7 +38063,7 @@ void init_videomodes(int log)
     }
 
     // Use an alternative video.txt if there is one.  Some of these are long filenames; create your PAKs with borpak and you'll be fine.
-#define tryfile(X) if((tmp=openpackfile(X,packfile))!=-1) { closepackfile(tmp); filename=X; goto readfile; }
+#define tryfile(X) if((tmp=pak_open(X,packfile))!=-1) { pak_close(tmp); filename=X; goto readfile; }
 #if WIN || LINUX
     tryfile("data/videopc.txt");
 #elif WII
@@ -40139,10 +40138,6 @@ void openborMain(int argc, char **argv)
         if(argl > 14 && !memcmp(argv[1], "offscreenkill=", 14))
         {
             DEFAULT_OFFSCREEN_KILL = getValidInt((char *)argv[1] + 14, "", "");
-        }
-        if(argl > 14 && !memcmp(argv[1], "showfilesused=", 14))
-        {
-            printFileUsageStatistics = getValidInt((char *)argv[1] + 14, "", "");
         }
         
         argl = strlen(argv[argc - 1]);

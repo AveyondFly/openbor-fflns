@@ -33,18 +33,18 @@
 #include "types.h"
 #endif
 
-#define PACKFILE_PATH_MAX 512 // Maximum length of file path string.
-#define MAX_TRACKS 256 // Maximum number of BGM Tracks. IMPORTANT: Wii max number is 256 (maybe for low memory??)
+#define ALIGN(x, a) (((x) + ((a)-1)) & ~((a)-1))
+#define CDSECTOR_SIZE 2048u
 
-//
-// Structure used for handling packfiles
-//
+#define PACKFILE_PATH_MAX 512 // Maximum length of file path string.
+#define MAX_TRACKS 256        // Maximum number of BGM Tracks. IMPORTANT: Wii max number is 256 (maybe for low memory??)
+
 typedef struct pnamestruct
 {
-    unsigned int pns_len;	    // Length of the struct in bytes
-    unsigned int filestart;	    // Start position of referenced file
-    unsigned int filesize;	    // Size of referenced file
-    char		 namebuf[MAX_FILENAME_LEN];	// Buffer to hold the file's name
+    uint32_t pns_len;               // Length of the struct in bytes
+    uint32_t filestart;             // Start position of referenced file
+    uint32_t filesize;              // Size of referenced file
+    char namebuf[MAX_FILENAME_LEN]; // Buffer to hold the file's name
 } pnamestruct;
 
 typedef struct fileliststruct
@@ -54,40 +54,31 @@ typedef struct fileliststruct
     char bgmFileName[MAX_TRACKS][MAX_FILENAME_LEN];
     int bgmTrack;
     unsigned int bgmTracks[MAX_TRACKS];
-#ifdef SDL
-    SDL_Surface *preview;
-#elif PSP
+#if PSP
     Image *preview;
 #elif VITA
     vita2d_texture *preview;
+#else
+    s_screen *preview;
 #endif
 } fileliststruct;
 
-#define	NUMPACKHANDLES	8
-#define PACKVERSION	0x00000000
-#define testpackfile(filename, packfilename) closepackfile(openpackfile(filename, packfilename))
-
-extern int printFileUsageStatistics;
-
 // All of these return -1 on error
-int openpackfile(const char *filename, const char *packfilename);
-int readpackfile(int handle, void *buf, int len);
-int closepackfile(int handle);
-int seekpackfile(int handle, long long offset, int whence);
+int pak_is_supported(const char *filename);
+void pak_set_mode(int mode);
 int pak_init();
 void pak_term();
-void packfile_mode(int mode);
-int pakopen(const char *filename, int mode);
-int pakread(int fd, void *buf, int len);
-void pakclose(int fd);
-int paklseek(int fd, int n, int whence);
-int openreadaheadpackfile(const char *filename, const char *packfilename, int readaheadsize, int prebuffersize);
-int readpackfile_noblock(int fd, void *buf, int len);
-int packfileeof(int fd);
-int packfile_supported(const char *filename);
-void packfile_music_read(fileliststruct *filelist, int dListTotal);
-int packfile_music_play(fileliststruct *filelist, int bgmLoop, int curPos, int scrPos);
-void freefilenamecache(void);
+
+#define pak_test(filename, pakfilename) pak_close(pak_open(filename, pakfilename))
+#define pak_tell(handle) pak_seek(handle, 0, SEEK_CUR)
+int pak_open(const char *filename, const char *pakfilename);
+int pak_close(int handle);
+int pak_seek(int handle, long long offset, int whence);
+int pak_read(int handle, void *buf, int len);
+int pak_eof(int fd);
+
+void pak_music_read(fileliststruct *filelist, int dListTotal);
+int pak_music_play(fileliststruct *filelist, int bgmLoop, int curPos, int scrPos);
 
 #endif
 

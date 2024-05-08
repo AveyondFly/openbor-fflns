@@ -22,7 +22,7 @@
 static unsigned char readbyte(int handle)
 {
     unsigned char c = 0;
-    readpackfile(handle, &c, 1);
+    pak_read(handle, &c, 1);
     return c;
 }
 
@@ -33,7 +33,7 @@ static void passgifblock(anigif_info *info, int n)
     // Skip all contained blocks
     while((len = readbyte(info->info[n].handle)) != 0)
     {
-        seekpackfile(info->info[n].handle, len, SEEK_CUR);
+        pak_seek(info->info[n].handle, len, SEEK_CUR);
     }
 }
 
@@ -51,10 +51,10 @@ static void handle_gfx_control(anigif_info *info, int n)
         {
             len = 4;
         }
-        readpackfile(info->info[n].handle, buf, len);
+        pak_read(info->info[n].handle, buf, len);
         if(skip > 0)
         {
-            seekpackfile(info->info[n].handle, skip, SEEK_CUR);
+            pak_seek(info->info[n].handle, skip, SEEK_CUR);
         }
 
         if(buf[0] & 1)
@@ -158,7 +158,7 @@ static int decodegifblock(anigif_info *info, gifblockstruct *gb, int n)
         if(bitsleft == 8)
         {
             if(++p >= q && (((blocksize = readbyte(handle)) < 1) ||
-                            (q = (p = b) + readpackfile(handle, b, blocksize)) < (b + blocksize)))
+                            (q = (p = b) + pak_read(handle, b, blocksize)) < (b + blocksize)))
             {
                 return 1;	// Done
             }
@@ -173,7 +173,7 @@ static int decodegifblock(anigif_info *info, gifblockstruct *gb, int n)
         else
         {
             if(++p >= q && (((blocksize = readbyte(handle)) < 1) ||
-                            (q = (p = b) + readpackfile(handle, b, blocksize)) < (b + blocksize)))
+                            (q = (p = b) + pak_read(handle, b, blocksize)) < (b + blocksize)))
             {
                 return 1;	// Done
             }
@@ -186,7 +186,7 @@ static int decodegifblock(anigif_info *info, gifblockstruct *gb, int n)
             else
             {
                 if(++p >= q && (((blocksize = readbyte(handle)) < 1) ||
-                                (q = (p = b) + readpackfile(handle, b, blocksize)) < (b + blocksize)))
+                                (q = (p = b) + pak_read(handle, b, blocksize)) < (b + blocksize)))
                 {
                     return 1;	// Done
                 }
@@ -302,7 +302,7 @@ void anigif_close(anigif_info *info)
     {
         if(info->info[i].handle >= 0)
         {
-            closepackfile(info->info[i].handle);
+            pak_close(info->info[i].handle);
             info->info[i].handle = -1;
         }
         if(info->info[i].global_pal)
@@ -333,8 +333,8 @@ static int test_anigif_open(anigif_info *info, char *tname, char *packfilename, 
     unsigned char tpal[1024];
     unsigned char *pal;
     if(
-        (info->info[n].handle = openpackfile(tname, packfilename)) == -1 ||
-        readpackfile(info->info[n].handle, &info->info[n].gif_header, sizeof_gifheaderstruct) != sizeof_gifheaderstruct ||
+        (info->info[n].handle = pak_open(tname, packfilename)) == -1 ||
+        pak_read(info->info[n].handle, &info->info[n].gif_header, sizeof_gifheaderstruct) != sizeof_gifheaderstruct ||
         info->info[n].gif_header.magic[0] != 'G' || info->info[n].gif_header.magic[1] != 'I' || info->info[n].gif_header.magic[2] != 'F'
     )
     {
@@ -368,7 +368,7 @@ static int test_anigif_open(anigif_info *info, char *tname, char *packfilename, 
     {
         pal = info->info[n].global_pal = calloc(1, PAL_BYTES);
 
-        if(readpackfile(info->info[n].handle, tpal, info->info[n].numcolours * 3) != info->info[n].numcolours * 3)
+        if(pak_read(info->info[n].handle, tpal, info->info[n].numcolours * 3) != info->info[n].numcolours * 3)
         {
             anigif_close(info);
             return 0;
@@ -420,17 +420,17 @@ int anigif_open(char *filename, char *packfilename, anigif_info *info)
     if(info->isRGB)
     {
         tname[strlen(tname) - 5] = 'r';
-        if(testpackfile(tname, packfilename) < 0)
+        if(pak_test(tname, packfilename) < 0)
         {
             info->isRGB = 0;
         }
         tname[strlen(tname) - 5] = 'g';
-        if(testpackfile(tname, packfilename) < 0)
+        if(pak_test(tname, packfilename) < 0)
         {
             info->isRGB = 0;
         }
         tname[strlen(tname) - 5] = 'b';
-        if(testpackfile(tname, packfilename) < 0)
+        if(pak_test(tname, packfilename) < 0)
         {
             info->isRGB = 0;
         }
@@ -494,7 +494,7 @@ int anigif_decode(anigif_info *info, int n)
     int i, j, numcolours;
 
     if(info->info[n].handle < 0 || info->gifbuffer[n] == NULL ||
-            readpackfile(info->info[n].handle, &c, 1) != 1)
+            pak_read(info->info[n].handle, &c, 1) != 1)
     {
         goto decode_end;
     }
@@ -503,7 +503,7 @@ int anigif_decode(anigif_info *info, int n)
     {
     case ',':
         // An image block
-        if(readpackfile(info->info[n].handle, &iblock, sizeof_iblock) != sizeof_iblock)
+        if(pak_read(info->info[n].handle, &iblock, sizeof_iblock) != sizeof_iblock)
         {
             goto decode_end;
         }
@@ -516,7 +516,7 @@ int anigif_decode(anigif_info *info, int n)
             }
             pal = info->info[n].local_pal;
             numcolours = 1 << ((iblock.flags & 7) + 1);
-            if(readpackfile(info->info[n].handle, tpal, numcolours * 3) != numcolours * 3)
+            if(pak_read(info->info[n].handle, tpal, numcolours * 3) != numcolours * 3)
             {
                 goto decode_end;
             }

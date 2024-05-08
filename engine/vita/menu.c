@@ -252,7 +252,7 @@ static int getFileList(void)
 
     while (sceIoDread(dp, &ds) > 0)
     {
-        if (packfile_supported(ds.d_name))
+        if (pak_is_supported(ds.d_name))
         {
             fileliststruct *copy = NULL;
             if (filelist == NULL)
@@ -530,7 +530,7 @@ static void termMenu()
 
 static void drawMenu()
 {
-    char filename[256];
+    char *filename;
     char *extension;
     int pos = 0;
     int shift = 0;
@@ -552,7 +552,7 @@ static void drawMenu()
         {
             shift = 0;
             colors = GRAY;
-            strcpy(filename, filelist[pos + dListTopPosition].filename);
+            filename = filelist[pos + dListTopPosition].filename;
             extension = strrchr(filename, '.');
             if (extension)
                 *extension = '\0';
@@ -564,6 +564,8 @@ static void drawMenu()
             }
 
             printText(62 + shift, 66 + pos * 24, colors, 0, 0, "%s", filename);
+            if (extension)
+                *extension = '.';
         }
     }
     else
@@ -665,7 +667,7 @@ static void drawLogs()
 
 static void loadFont()
 {
-    Font = vita2d_load_custom_pvf("app0:/data/font.ttf", 18);
+    Font = vita2d_load_custom_pvf("app0:/resources/font.ttf", 18);
     LineHeight = vita2d_pvf_get_lineheight(Font);
 }
 

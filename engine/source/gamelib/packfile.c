@@ -7,20 +7,34 @@
  */
 
 /*
-	Code to read files from packfiles.
+    Code to read files from packfiles.
 
-	============= Format description (a bit cryptical) ================
+    ============= Format description (a bit cryptical) ================
+v0
+    dword	4B434150 ("PACK")
+    dword	version
+    ?????	filedata
+    {
+        dword	structsize
+        dword	filestart
+        dword	filesize
+        bytes	name
+    } rep
+    dword	headerstart
 
-	dword	4B434150 ("PACK")
-	dword	version
-	?????	filedata
-	{
-		dword	structsize
-		dword	filestart
-		dword	filesize
-		bytes	name
-	} rep
-	dword	headerstart
+v1.1
+    dword	4B434150   ("PACK")
+    dword	version    (0x00010100)
+    dword   multiparts (if the pak size is larger than 4g)
+    dword   usermagic  (user magic, default is 0)
+    ?????	filedata
+    {
+        dword	structsize
+        dword	filestart
+        dword	filesize
+        bytes	name
+    } rep
+    dword	headerstart
 */
 #include <assert.h>
 #ifndef SPK_SUPPORTED
@@ -28,286 +42,244 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <dirent.h>
 #include "utils.h"
 #include "borendian.h"
 #include "stristr.h"
 #include "packfile.h"
-#include "filecache.h"
 #include "soundmix.h"
 #include "savedata.h"
 #include "List.h"
+#ifdef USEFILECACHE
+#include "filecache.h"
+#endif
 
 #if WIN || LINUX
 #include <dirent.h>
 #endif
 
 #if _POSIX_SOURCE || SYMBIAN
-#define	stricmp	strcasecmp
+#define stricmp strcasecmp
 #endif
 
 #ifndef DC
-#pragma pack (1)
+#pragma pack(1)
 #endif
 
 #if VITA
 #include "vitafcntl.h"
 #endif
 
+#ifdef VERBOSE
+#define LOG2(...) printf(__VA_ARGS__)
+#else
+#define LOG2(...) /* no output */
+#endif
+
+typedef struct pakinfo
+{
+    unsigned int index;
+    int fd;
+    int64_t filesize;
+    void *cdheader;
+    void *header;
+    int64_t headerstart;
+    int64_t headersize;
+    List *namelist;
+} pakinfo_t;
+
+typedef struct pakinfop
+{
+    pakinfo_t info;
+    struct pakinfop *next;
+} pakinfop_t;
+
 /////////////////////////////////////////////////////////////////////////////
 //
 // Requirements for Compressed Packfiles.
 //
-#define	MAXPACKHANDLES	8
-#define	PACKMAGIC		0x4B434150
-#define	PACKVERSION		0x00000000
-static const size_t USED_FLAG = (((size_t) 1) << ((sizeof(size_t) * 8) - 1));
+#define PACKMAGIC 0x4B434150
+#define PACKVERSION 0x00000000
+#define PACKVERSION101 0x00010100
+
+#define MAXPACKHANDLES 8
 
 /////////////////////////////////////////////////////////////////////////////
 //
 // This defines are only used for Cached code
-// CACHEBLOCKSIZE*CACHEBLOCKS is the size of the ever-present file cache
+// CACHEBLOCKSIZE*MAXCACHEBLOCKS is the size of the ever-present file cache
 // cacheblocks must be 255 or less!
 //
-#define CACHEBLOCKSIZE (32768)
+#ifdef USEFILECACHE
+#define CACHEBLOCKSIZE (16 * CDSECTOR_SIZE)
 #ifndef OPENDINGUX
-#define CACHEBLOCKS    (96)
+#define MAXCACHEBLOCKS (96)
 #else
-#define CACHEBLOCKS    (8)
+#define MAXCACHEBLOCKS (8)
+#endif
 #endif
 
 static int pak_initialized;
-int printFileUsageStatistics = 0;
 
 /////////////////////////////////////////////////////////////////////////////
 //
 // This variables are only used for Non-Cached code
 //
-// Actual file handles.
-static int packhandle[MAXPACKHANDLES] = { -1, -1, -1, -1, -1, -1, -1, -1 };
-
-// Own file pointers and sizes
-static unsigned int packfilepointer[MAXPACKHANDLES];
-static unsigned int packfilesize[MAXPACKHANDLES];
-//char packfile[128] <- defined in sdl/sdlport.c... hmmm
-List *filenamelist = NULL;
+static unsigned int pakfile_exists[MAXPACKHANDLES] = {0};
+static int pakfile_fds[MAXPACKHANDLES];
+static int64_t pakfile_sizes[MAXPACKHANDLES];
+static int64_t pakfile_offs[MAXPACKHANDLES];
 
 /////////////////////////////////////////////////////////////////////////////
 //
 // This variables are only used for with Caching code
 //
-static int pakfd;
-static long long paksize;
-static unsigned int pak_vfdexists[MAXPACKHANDLES];
-static unsigned int pak_vfdstart[MAXPACKHANDLES];
-static unsigned int pak_vfdsize[MAXPACKHANDLES];
-static unsigned int pak_vfdpos[MAXPACKHANDLES];
-static unsigned int pak_vfdreadahead[MAXPACKHANDLES];
-static unsigned int pak_headerstart;
-static unsigned int pak_headersize;
-static unsigned char *pak_cdheader;
-static unsigned char *pak_header;
+static pakinfop_t *pakcache_pakinfop = NULL;
+static unsigned int pakcache_exists[MAXPACKHANDLES] = {0};
+static int pakcache_fhadles[MAXPACKHANDLES];
+static int pakcache_fds[MAXPACKHANDLES];
+static int64_t pakcache_starts[MAXPACKHANDLES];
+static int64_t pakcache_sizes[MAXPACKHANDLES];
+static int64_t pakcache_read_offs[MAXPACKHANDLES];
+static int64_t pakcache_read_sizes[MAXPACKHANDLES];
 
-/////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////
 //
 // Pointers to the Real Functions
 //
-typedef int (*OpenPackfile)(const char *, const char *);
-typedef int (*ReadPackfile)(int, void *, int);
-typedef int (*SeekPackfile)(int, long long, int);
-typedef int (*ClosePackfile)(int);
+typedef int (*openpackfile_t)(const char *, const char *);
+typedef int (*readpackfile_t)(int, void *, int);
+typedef int (*seekpackfile_t)(int, long long, int);
+typedef int (*closepackfile_t)(int);
 
-int openPackfile(const char *, const char *);
-int readPackfile(int, void *, int);
-int seekPackfile(int, long long, int);
-int closePackfile(int);
-int openPackfileCached(const char *, const char *);
-int readPackfileCached(int, void *, int);
-int seekPackfileCached(int, long long, int);
-int closePackfileCached(int);
-
-static OpenPackfile pOpenPackfile;
-static ReadPackfile pReadPackfile;
-static SeekPackfile pSeekPackfile;
-static ClosePackfile pClosePackfile;
+static openpackfile_t pOpenPackfile;
+static readpackfile_t pReadPackfile;
+static seekpackfile_t pSeekPackfile;
+static closepackfile_t pClosePackfile;
 
 /////////////////////////////////////////////////////////////////////////////
-//
-// Generic but useful functions
-//
 
-char tolowerOneChar(const char *c)
+static char mytolower(const char c)
 {
-    static const char diff = 'a' - 'A';
-    switch(*c)
-    {
-    case 'A':
-    case 'B':
-    case 'C':
-    case 'D':
-    case 'E':
-    case 'F':
-    case 'G':
-    case 'H':
-    case 'I':
-    case 'J':
-    case 'K':
-    case 'L':
-    case 'M':
-    case 'N':
-    case 'O':
-    case 'P':
-    case 'Q':
-    case 'R':
-    case 'S':
-    case 'T':
-    case 'U':
-    case 'V':
-    case 'W':
-    case 'X':
-    case 'Y':
-    case 'Z':
-        return *c + diff;
-    case '\\':
+    if (c >= 'A' && c <= 'Z')
+        return c + ('a' - 'A');
+    else if (c == '\\')
         return '/';
-    default:
-        return *c;
-    }
-    return '\0'; //should never be reached
+
+    return c;
 }
 
-// file name lowercase in-place.
-void fnlc(char *buf)
+static void myfilenametolower(char *str)
 {
-    char *copy = buf;
-    while(copy && *copy)
-    {
-        *copy = tolowerOneChar(copy);
-        copy++;
-    }
+    int i;
+    for (i = 0; str[i]; i++)
+        str[i] = mytolower(str[i]);
 }
 
 // we only return 0 on success, and non 0 on failure, to speed it up
-int myfilenamecmp(const char *a, size_t asize, const char *b, size_t bsize)
+static int myfilenamecmp(const char *a, size_t asize, const char *b, size_t bsize)
 {
-    char *ca;
-    char *cb;
-
     if (a == b)
-    {
         return 0;
-    }
-    if(asize != bsize)
-    {
-        return 1;
-    }
 
-    ca = (char *) a;
-    cb = (char *) b;
+    if (asize != bsize)
+        return 1;
 
     for (;;)
     {
-        if (!*ca)
+        if (!*a)
         {
-            if (*cb)
-            {
+            if (*b)
                 return -1;
-            }
-            else
-            {
-                return 0;    // default exit on match
-            }
+            return 0; // default exit on match
         }
-        if (!*cb)
-        {
+        if (!*b)
             return 1;
-        }
-        if (*ca == *cb)
-        {
+
+        if (*a == *b)
             goto cont;
-        }
-        if (tolowerOneChar(ca) != tolowerOneChar(cb))
-        {
+
+        if (mytolower(*a) != mytolower(*b))
             return 1;
-        }
-cont:
-        ca++;
-        cb++;
+    cont:
+        a++;
+        b++;
     }
+
     return -2; // should never be reached
 }
 
-// Convert slashes (UNIX) to backslashes (DOS).
-// Return a pointer to buffer with filename converted to DOS format.
-static char *slashback(const char *sz)
+static char *tolocalfilename(const char *sz)
 {
-    int i = 0;
     static char new[PACKFILE_PATH_MAX];
-    while(sz[i] && i < PACKFILE_PATH_MAX - 1)
+    int i;
+
+    i = 0;
+    if (sz)
     {
-        new[i] = sz[i];
-        if(new[i] == '/')
+        for (; sz[i] && i < PACKFILE_PATH_MAX - 1; i++)
         {
-            new[i] = '\\';
+#ifdef WIN
+            if (sz[i] == '\\')
+                new[i] = '/';
+#else
+            if (sz[i] == '/')
+                new[i] = '\\';
+#endif
+            else
+                new[i] = sz[i];
         }
-        ++i;
     }
     new[i] = 0;
+
     return new;
 }
 
-#ifndef WIN
-// Convert backslashes (DOS) to forward slashes (everything else).
-// Return a pointer to buffer with filename using forward slash as separator.
-static char *slashfwd(const char *sz)
+static void gettitlename(char src[MAX_FILENAME_LEN], char dst[MAX_FILENAME_LEN])
 {
-    int i = 0;
-    static char new[PACKFILE_PATH_MAX];
-    while(sz[i] && i < PACKFILE_PATH_MAX - 1)
+    int i, x;
+    int len = strlen(src);
+
+    for (i = len - 1, x = 0; i >= 0; i--)
     {
-        new[i] = sz[i];
-        if(new[i] == '\\')
+        if ((src[i] == '/') || (src[i] == '\\'))
         {
-            new[i] = '/';
+            x = i + 1;
+            break;
         }
-        ++i;
     }
-    new[i] = 0;
-    return new;
+
+    for (i = 0; x < len; i++, x++)
+        dst[i] = src[x];
 }
-#endif
 
 #ifdef LINUX
-char *casesearch(const char *dir, const char *filepath)
+static char *casesearch(const char *dir, const char *filepath)
 {
-    DIR *d;
-    struct dirent *entry;;
-    char filename[PACKFILE_PATH_MAX] = {""}, *rest_of_path;
     static char fullpath[PACKFILE_PATH_MAX];
+    DIR *d;
+    struct dirent *entry;
+    char filename[PACKFILE_PATH_MAX] = {""}, *rest_of_path;
     int i = 0;
-#ifdef VERBOSE
-    printf("casesearch: %s, %s\n", dir, filepath);
-#endif
+
+    LOG2("casesearch: %s, %s\n", dir, filepath);
 
     if ((d = opendir(dir)) == NULL)
-    {
         return NULL;
-    }
 
     // are we searching for a file or a directory?
     rest_of_path = strchr(filepath, '/');
     if (rest_of_path != NULL) // directory
     {
-        if(rest_of_path - filepath <= 0)
-        {
+        if (rest_of_path - filepath <= 0)
             return NULL;
-        }
+
         strncat(filename, filepath, rest_of_path - filepath);
         rest_of_path++;
     }
     else
     {
-        strcpy(filename, filepath);    // file
+        strcpy(filename, filepath); // file
     }
 
     while ((entry = readdir(d)) != NULL)
@@ -319,817 +291,51 @@ char *casesearch(const char *dir, const char *filepath)
         }
     }
 
-    //if (entry != NULL && entry->d_name != NULL)
+    // if (entry != NULL && entry->d_name != NULL)
     if (entry != NULL)
-    {
         sprintf(fullpath, "%s/%s", dir, entry->d_name);
-    }
 
     if (closedir(d))
-    {
         return NULL;
-    }
+
     if (i == 0)
-    {
         return NULL;
-    }
 
     return rest_of_path == NULL ? fullpath : casesearch(fullpath, rest_of_path);
 }
-
 #endif
-
-/////////////////////////////////////////////////////////////////////////////
-
-int getFreeHandle(void)
-{
-    int h;
-    for(h = 0; h < MAXPACKHANDLES && packhandle[h] > -1; h++); // Find free handle
-    if(h >= MAXPACKHANDLES)
-    {
-        printf ("no free handles\n"); // since this condition shuts down openbor, we can savely give more info.
-        return -1;			// No free handles
-    }
-    return h;
-}
-
-
-void packfile_mode(int mode)
-{
-    if(!mode)
-    {
-#ifdef DC
-        fs_chdir("/cd");
-#endif
-        pOpenPackfile = openPackfile;
-        pReadPackfile = readPackfile;
-        pSeekPackfile = seekPackfile;
-        pClosePackfile = closePackfile;
-        return;
-    }
-    pOpenPackfile = openPackfileCached;
-    pReadPackfile = readPackfileCached;
-    pSeekPackfile = seekPackfileCached;
-    pClosePackfile = closePackfileCached;
-}
-
-
-/////////////////////////////////////////////////////////////////////////////
-
-#if WIN || LINUX
-int isRawData()
-{
-    DIR *d;
-    if ((d = opendir("data")) == NULL)
-    {
-        return 0;
-    }
-    closedir(d);
-    return 1;
-}
-#endif
-
-/////////////////////////////////////////////////////////////////////////////
-
-int openpackfile(const char *filename, const char *packfilename)
-{
-#ifdef VERBOSE
-    char *pointsto;
-
-    if (pOpenPackfile == openPackfileCached)
-    {
-        pointsto = "oPackCached";
-    }
-    else if (pOpenPackfile == openPackfile)
-    {
-        pointsto = "openPackFile";
-    }
-    else
-    {
-        pointsto = "unknown destination";
-    }
-    printf ("openpackfile called: f: %s, p: %s, dest: %s\n", filename, packfilename, pointsto);
-#endif
-    return pOpenPackfile(filename, packfilename);
-}
-
-int openPackfile(const char *filename, const char *packfilename)
-{
-    int h, handle;
-    unsigned int magic, version, headerstart, p;
-    pnamestruct pn;
-#ifdef LINUX
-    char *fspath;
-#endif
-
-    h = getFreeHandle();
-    if (h == -1)
-    {
-        return -1;
-    }
-
-#ifdef WIN
-    // Convert slashes to backslashes
-    filename = slashback(filename);
-#else
-    // Convert backslashes to slashes
-    filename = slashfwd(filename);
-#endif
-
-    packfilepointer[h] = 0;
-
-    // Separate file present?
-    if((handle = open(filename, O_RDONLY | O_BINARY)) >= 0)
-    {
-        if((packfilesize[h] = lseek(handle, 0, SEEK_END)) < 0)
-        {
-#ifdef VERBOSE
-            printf ("err handles 1\n");
-#endif
-            close(handle);
-            return -1;
-        }
-        if(lseek(handle, 0, SEEK_SET) < 0)
-        {
-#ifdef VERBOSE
-            printf ("err handles 2\n");
-#endif
-            close(handle);
-            return -1;
-        }
-        packhandle[h] = handle;
-        return h;
-    }
-
-#ifdef LINUX
-    // Try a case-insensitive search for a separate file.
-    fspath = casesearch(".", filename);
-    if (fspath != NULL)
-    {
-        if((handle = open(fspath, O_RDONLY | O_BINARY)) >= 0)
-        {
-            if((packfilesize[h] = lseek(handle, 0, SEEK_END)) < 0)
-            {
-#ifdef VERBOSE
-                printf ("err handles 3\n");
-#endif
-                close(handle);
-                return -1;
-            }
-            if(lseek(handle, 0, SEEK_SET) < 0)
-            {
-#ifdef VERBOSE
-                printf ("err handles 4\n");
-#endif
-                close(handle);
-                return -1;
-            }
-            packhandle[h] = handle;
-            return h;
-        }
-    }
-#endif
-
-#ifndef WIN
-    // Convert slashes to backslashes
-    filename = slashback(filename);
-#endif
-
-    // Try to open packfile
-    if((handle = open(packfilename, O_RDONLY | O_BINARY)) < 0)
-    {
-#ifdef VERBOSE
-        printf ("perm err\n");
-#endif
-        return -1;
-    }
-
-
-    // Read magic dword ("PACK" identifier)
-    if(read(handle, &magic, 4) != 4 || magic != SwapLSB32(PACKMAGIC))
-    {
-#ifdef VERBOSE
-        printf ("err magic\n");
-#endif
-        close(handle);
-        return -1;
-    }
-    // Read version from packfile
-    if(read(handle, &version, 4) != 4 || version != SwapLSB32(PACKVERSION))
-    {
-#ifdef VERBOSE
-        printf ("err version\n");
-#endif
-
-        close(handle);
-        return -1;
-    }
-
-    // Seek to position of headerstart indicator
-    if(lseek(handle, -4, SEEK_END) < 0)
-    {
-#ifdef VERBOSE
-        printf ("seek failed\n");
-#endif
-        close(handle);
-        return -1;
-    }
-    // Read headerstart
-    if(read(handle, &headerstart, 4) != 4)
-    {
-#ifdef VERBOSE
-        printf ("err header\n");
-#endif
-        close(handle);
-        return -1;
-    }
-
-    headerstart = SwapLSB32(headerstart);
-
-    // Seek to headerstart
-    if(lseek(handle, headerstart, SEEK_SET) < 0)
-    {
-#ifdef VERBOSE
-        printf ("err headerstart 1\n");
-#endif
-        close(handle);
-        return -1;
-    }
-
-    p = headerstart;
-
-    // Search for filename
-    while(read(handle, &pn, sizeof(pn)) > 12)
-    {
-        pn.filesize = SwapLSB32(pn.filesize);
-        pn.filestart = SwapLSB32(pn.filestart);
-        pn.pns_len = SwapLSB32(pn.pns_len);
-
-        if(stricmp(filename, pn.namebuf) == 0)
-        {
-            packhandle[h] = handle;
-            packfilesize[h] = pn.filesize;
-            lseek(handle, pn.filestart, SEEK_SET);
-            return h;
-        }
-        p += pn.pns_len;
-        if(lseek(handle, p, SEEK_SET) < 0)
-        {
-#ifdef VERBOSE
-            printf ("err seek handles\n");
-#endif
-            close(handle);
-            return -1;
-        }
-    }
-    // Filename not found
-#ifdef VERBOSE
-    printf ("err filename not found\n");
-#endif
-    close(handle);
-    return -1;
-}
-
-void update_filecache_vfd(int vfd)
-{
-    if(pak_vfdexists[vfd])
-    {
-        filecache_setvfd(vfd, pak_vfdstart[vfd], (pak_vfdstart[vfd] + pak_vfdpos[vfd]) / CACHEBLOCKSIZE, (pak_vfdreadahead[vfd] + (CACHEBLOCKSIZE - 1)) / CACHEBLOCKSIZE);
-    }
-    else
-    {
-        filecache_setvfd(vfd, -1, -1, 0);
-    }
-}
-
-void makefilenamecache(void)
-{
-    ptrdiff_t hpos;
-    char target[PACKFILE_PATH_MAX];
-
-    if(!filenamelist)
-    {
-        filenamelist = malloc(sizeof(List));
-    }
-    List_Init(filenamelist);
-
-    // look for filename in the header
-
-    hpos = 0;
-    for(;;)
-    {
-        if((hpos + 12) >= pak_headersize)
-        {
-            return;
-        }
-        strncpy(target, (char *)pak_header + hpos + 12, PACKFILE_PATH_MAX - 1);
-        fnlc(target);
-        List_InsertAfter(filenamelist, (void *) hpos, target);
-        hpos += readlsb32(pak_header + hpos);
-    }
-}
-
-void freefilenamecache(void)
-{
-    Node *n;
-    size_t count = 0;
-    size_t total = 0;
-    if(filenamelist)
-    {
-        if(printFileUsageStatistics)
-        {
-            printf("unused files in the pack:\n");
-            List_GotoFirst(filenamelist);
-            n = List_GetCurrentNode(filenamelist);
-            while(n)
-            {
-                if(((size_t) n->value & USED_FLAG) != USED_FLAG)
-                {
-                    count++;
-                    printf("%s\n", n->name);
-                }
-                if(List_GotoNext(filenamelist))
-                {
-                    n = List_GetCurrentNode(filenamelist);
-                }
-                else
-                {
-                    break;
-                }
-                total++;
-            }
-            printf("Summary: %d of %d files have been unused\n", (int) count, (int) total);
-            printf("WARNING\n");
-            printf("to be completely sure if a file is unused, you have to play the entire mod\n");
-            printf("in every possible branch, including every possible player, and so forth.\n");
-            printf("so only remove stuff from a foreign mod if you're completely sure that it is unused.\n");
-        }
-        List_Clear(filenamelist);
-        free(filenamelist);
-        filenamelist = NULL;
-    }
-}
-
-int openreadaheadpackfile(const char *filename, const char *packfilename, int readaheadsize, int prebuffersize)
-{
-    size_t hpos;
-    int vfd;
-    size_t fnl;
-    size_t al;
-    char target[PACKFILE_PATH_MAX];
-    Node *n;
-
-    if(packfilename != packfile)
-    {
-        fnl = strlen(packfile);
-        al = strlen(packfilename);
-        if(myfilenamecmp(packfilename, al, packfile, fnl))
-        {
-            printf("tried to open from unknown pack file (%s)\n", packfilename);
-            return -1;
-        }
-    }
-
-    if(!filenamelist)
-    {
-        makefilenamecache();
-    }
-
-    strncpy(target, filename, PACKFILE_PATH_MAX - 1);
-    fnlc(target);
-
-    n = List_GetNodeByName(filenamelist, target);
-    if (!n)
-    {
-        return -1;
-    }
-
-    hpos = (size_t) n->value & ~USED_FLAG;
-    n->value = (void *) (((size_t) n->value) | USED_FLAG);
-
-    // find a free vfd
-    for(vfd = 0; vfd < MAXPACKHANDLES; vfd++) if(!pak_vfdexists[vfd])
-        {
-            break;
-        }
-    if(vfd >= MAXPACKHANDLES)
-    {
-        return -1;
-    }
-
-    pak_vfdstart[vfd] = readlsb32(pak_header + hpos + 4);
-    pak_vfdsize[vfd] = readlsb32(pak_header + hpos + 8);
-
-    pak_vfdpos[vfd] = 0;
-    pak_vfdexists[vfd] = 1;
-    pak_vfdreadahead[vfd] = readaheadsize;
-
-    // notify filecache that we have a new vfd
-    update_filecache_vfd(vfd);
-
-    // if we want prebuffering, wait for it
-    if(prebuffersize > 0)
-    {
-        filecache_wait_for_prebuffer(vfd, (prebuffersize + ((CACHEBLOCKSIZE) - 1)) / CACHEBLOCKSIZE);
-    }
-    return vfd;
-}
-
-int openPackfileCached(const char *filename, const char *packfilename)
-{
-    return openreadaheadpackfile(filename, packfilename, 0, 0);
-}
-
-/////////////////////////////////////////////////////////////////////////////
-
-int readpackfile(int handle, void *buf, int len)
-{
-    return pReadPackfile(handle, buf, len);
-}
-
-int readPackfile(int handle, void *buf, int len)
-{
-    int realhandle;
-    if(handle < 0 || handle >= MAXPACKHANDLES)
-    {
-        return -1;
-    }
-    if(len < 0)
-    {
-        return -1;
-    }
-    if(len == 0)
-    {
-        return 0;
-    }
-    realhandle = packhandle[handle];
-    if(realhandle == -1)
-    {
-        return -1;
-    }
-    if(len + packfilepointer[handle] > packfilesize[handle])
-    {
-        len = packfilesize[handle] - packfilepointer[handle];
-    }
-    if((len = read(realhandle, buf, len)) == -1)
-    {
-        return -1;
-    }
-    packfilepointer[handle] += len;
-    return len;
-}
-
-int pak_isvalidhandle(int handle)
-{
-    if(handle < 0 || handle >= MAXPACKHANDLES)
-    {
-        return 0;
-    }
-    if(!pak_vfdexists[handle])
-    {
-        return 0;
-    }
-    return 1;
-}
-
-static int pak_rawread(int fd, unsigned char *dest, int len, int blocking)
-{
-    unsigned int end;
-    unsigned int r;
-    unsigned int total = 0;
-    unsigned int pos = pak_vfdstart[fd] + pak_vfdpos[fd];
-
-    if(pos < 0)
-    {
-        return 0;
-    }
-    if(pos >= paksize)
-    {
-        return 0;
-    }
-    if((pos + len) > paksize)
-    {
-        len = paksize - pos;
-    }
-    end = pos + len;
-
-    update_filecache_vfd(fd);
-
-    while(pos < end)
-    {
-        int b = pos / CACHEBLOCKSIZE;
-        int startthisblock = pos % CACHEBLOCKSIZE;
-        int sizethisblock = CACHEBLOCKSIZE - startthisblock;
-        if(sizethisblock > (end - pos))
-        {
-            sizethisblock = (end - pos);
-        }
-        r = filecache_readpakblock(dest, b, startthisblock, sizethisblock, blocking);
-        if(r >= 0)
-        {
-            total += r;
-            pak_vfdpos[fd] += r;
-            update_filecache_vfd(fd);
-        }
-        if(r < sizethisblock)
-        {
-            break;
-        }
-
-        dest += sizethisblock;
-        pos += sizethisblock;
-    }
-    return total;
-}
-
-int readpackfileblocking(int fd, void *buf, int len, int blocking)
-{
-    int n;
-    if(!pak_isvalidhandle(fd))
-    {
-        return -1;
-    }
-    if(pak_vfdpos[fd] < 0)
-    {
-        return 0;
-    }
-    if(pak_vfdpos[fd] > pak_vfdsize[fd])
-    {
-        pak_vfdpos[fd] = pak_vfdsize[fd];
-    }
-    if((len + pak_vfdpos[fd]) > pak_vfdsize[fd])
-    {
-        len = pak_vfdsize[fd] - pak_vfdpos[fd];
-    }
-    if(len < 1)
-    {
-        return 0;
-    }
-    update_filecache_vfd(fd);
-    n = pak_rawread(fd, buf, len, blocking);
-    if(n < 0)
-    {
-        n = 0;
-    }
-    if(pak_vfdpos[fd] > pak_vfdsize[fd])
-    {
-        pak_vfdpos[fd] = pak_vfdsize[fd];
-    }
-    update_filecache_vfd(fd);
-    return n;
-}
-
-int readpackfile_noblock(int handle, void *buf, int len)
-{
-    return readpackfileblocking(handle, buf, len, 0);
-}
-
-int readPackfileCached(int handle, void *buf, int len)
-{
-    return readpackfileblocking(handle, buf, len, 1);
-}
-
-/////////////////////////////////////////////////////////////////////////////
-
-int closepackfile(int handle)
-{
-#ifdef VERBOSE
-    char *pointsto;
-
-    if (pClosePackfile == closePackfileCached)
-    {
-        pointsto = "closePackCached";
-    }
-    else if (pClosePackfile == closePackfile)
-    {
-        pointsto = "closePackFile";
-    }
-    else
-    {
-        pointsto = "unknown destination";
-    }
-    printf ("closepackfile called: h: %d, dest: %s\n", handle, pointsto);
-#endif
-    return pClosePackfile(handle);
-}
-
-int closePackfile(int handle)
-{
-#ifdef VERBOSE
-    printf ("closePackfile called: h: %d\n", handle);
-#endif
-
-    if(handle < 0 || handle >= MAXPACKHANDLES)
-    {
-#ifdef VERBOSE
-        printf("handle too small/big\n");
-#endif
-        return -1;
-    }
-    if(packhandle[handle] == -1)
-    {
-#ifdef VERBOSE
-        printf("packhandle -1\n");
-#endif
-        return -1;
-    }
-    close(packhandle[handle]);
-    packhandle[handle] = -1;
-    return 0;
-}
-
-int closePackfileCached(int handle)
-{
-    if(!pak_isvalidhandle(handle))
-    {
-        return -1;
-    }
-    pak_vfdexists[handle] = 0;
-    update_filecache_vfd(handle);
-    return 0;
-}
-
-
-/////////////////////////////////////////////////////////////////////////////
-
-int seekpackfile(int handle, long long offset, int whence)
-{
-    return pSeekPackfile(handle, offset, whence);
-}
-
-int seekPackfile(int handle, long long offset, int whence)
-{
-    int realhandle;
-    long long desiredoffs;
-
-    if(handle < 0 || handle >= MAXPACKHANDLES)
-    {
-        return -1;
-    }
-    realhandle = packhandle[handle];
-    if(realhandle == -1)
-    {
-        return -1;
-    }
-
-    switch(whence)
-    {
-    case SEEK_SET:
-        desiredoffs = offset;
-        if(desiredoffs > packfilesize[handle])
-        {
-            desiredoffs = packfilesize[handle];
-        }
-        else if(desiredoffs < 0)
-        {
-            desiredoffs = 0;
-        }
-        break;
-
-    case SEEK_CUR:
-        desiredoffs = packfilepointer[handle] + offset;
-        if(desiredoffs > packfilesize[handle])
-        {
-            desiredoffs = packfilesize[handle];
-        }
-        else if(desiredoffs < 0)
-        {
-            desiredoffs = 0;
-        }
-        break;
-
-    case SEEK_END:
-        desiredoffs = packfilesize[handle] + offset;
-        if(desiredoffs > packfilesize[handle])
-        {
-            desiredoffs = packfilesize[handle];
-        }
-        else if(desiredoffs < 0)
-        {
-            desiredoffs = 0;
-        }
-        break;
-
-    default:
-        return -1;
-    }
-    desiredoffs -= packfilepointer[handle];
-    if((lseek(realhandle, desiredoffs, SEEK_CUR)) < 0)
-    {
-        return -1;
-    }
-    packfilepointer[handle] += desiredoffs;
-    return packfilepointer[handle];
-}
-
-int seekPackfileCached(int handle, long long offset, int whence)
-{
-    if(!pak_isvalidhandle(handle))
-    {
-        return -1;
-    }
-    switch(whence)
-    {
-    case 0:
-        pak_vfdpos[handle]  = offset;
-        break; // set
-    case 1:
-        pak_vfdpos[handle] += offset;
-        break; // cur
-    case 2:
-        pak_vfdpos[handle]  = pak_vfdsize[handle] + offset;
-        break; // end
-    default:
-        return -1;
-    }
-    // original code had this check too, so do it here
-    if(pak_vfdpos[handle] < 0)
-    {
-        pak_vfdpos[handle] = 0;
-    }
-    if(pak_vfdpos[handle] > pak_vfdsize[handle])
-    {
-        pak_vfdpos[handle] = pak_vfdsize[handle];
-    }
-    update_filecache_vfd(handle);
-    return pak_vfdpos[handle];
-}
-
-/////////////////////////////////////////////////////////////////////////////
-//
-// returns number of sectors read successfully
-//
-static int pak_getsectors(void *dest, unsigned int lba, int n)
-{
-#ifdef DC
-    if((lba + n) > ((paksize + 0x7FF) / 0x800))
-    {
-        n = ((paksize + 0x7FF) / 0x800) - lba;
-    }
-    if(pakfd >= 0)
-    {
-        lseek(pakfd, lba << 11, SEEK_SET);
-        read(pakfd, dest, n << 11);
-    }
-    else
-    {
-        gdrom_readsectors(dest, (-pakfd) + lba, n);
-        while(gdrom_poll());
-    }
-#else
-    lseek(pakfd, lba << 11, SEEK_SET);
-    read(pakfd, dest, n << 11);
-#endif
-    return n;
-}
 
 #ifdef DC
-/////////////////////////////////////////////////////////////////////////////
-//
 // returns 0 if they match
-//
-static int fncmp(const char *filename, const char *isofilename, int isolen)
+static int isofilenamecmp(const char *filename, const char *isofilename, int isolen)
 {
-    for(; isolen > 0; isolen--)
+    for (; isolen > 0; isolen--)
     {
         char cf = *filename++;
         char ci = *isofilename++;
-        if(!cf)
+        if (!cf)
         {
             // allowed to omit the version on filename
-            if(ci == ';' || ci == 0)
-            {
+            if (ci == ';' || ci == 0)
                 return 0;
-            }
             return 1;
         }
-        if(cf >= 'A' && cf <= 'Z')
-        {
+        if (cf >= 'A' && cf <= 'Z')
             cf += 'a' - 'A';
-        }
-        if(ci >= 'A' && ci <= 'Z')
-        {
+        if (ci >= 'A' && ci <= 'Z')
             ci += 'a' - 'A';
-        }
-        if(cf != ci)
-        {
+        if (cf != ci)
             return 1;
-        }
     }
     // allowed to omit the version on isofilename too O_o
-    if(*filename == ';' || *filename == 0)
-    {
+    if (*filename == ';' || *filename == 0)
         return 0;
-    }
     return 1;
 }
 
-/////////////////////////////////////////////////////////////////////////////
-//
 // input: starting lba of the track
 // returns starting lba of the file, or 0 on failure
-//
-int find_iso_file(const char *filename, int lba, int *bytes)
+static int findIsoFile(const char *filename, int lba, int *bytes)
 {
     int dirlen;
     unsigned char sector[4096];
@@ -1137,31 +343,33 @@ int find_iso_file(const char *filename, int lba, int *bytes)
 
     // read the root descriptor
     gdrom_readsectors(sector, lba + 16, 1);
-    while(gdrom_poll());
+    while (gdrom_poll())
+        ;
     // get the root directory extent and size
-    lba    = 150 + readmsb32(sector + 156 + 6);
-    dirlen =       readmsb32(sector + 156 + 14);
+    lba = 150 + readmsb32(sector + 156 + 6);
+    dirlen = readmsb32(sector + 156 + 14);
 
     // at this point, lba is the lba of the root dir
     secofs = 4096;
-    while(dirlen > 0)
+    while (dirlen > 0)
     {
-        if(secofs >= 4096 || ((secofs + sector[secofs]) > 4096))
+        if (secofs >= 4096 || ((secofs + sector[secofs]) > 4096))
         {
             memcpy(sector, sector + 2048, 2048);
             gdrom_readsectors(sector + 2048, lba, 1);
-            while(gdrom_poll());
+            while (gdrom_poll())
+                ;
             lba++;
             secofs -= 2048;
         }
-        if(!sector[secofs])
+        if (!sector[secofs])
         {
             break;
         }
-        if(!fncmp(filename, sector + secofs + 33, sector[secofs + 32]))
+        if (!isofilenamecmp(filename, sector + secofs + 33, sector[secofs + 32]))
         {
             lba = 150 + readmsb32(sector + secofs + 6);
-            if(bytes)
+            if (bytes)
             {
                 *bytes = readmsb32(sector + secofs + 14);
             }
@@ -1177,331 +385,924 @@ int find_iso_file(const char *filename, int lba, int *bytes)
 
 /////////////////////////////////////////////////////////////////////////////
 
-void pak_term()
+static int getFreeFileHandle(void)
 {
-    int i;
-    if(!pak_initialized)
+    int handle;
+    for (handle = 0; handle < MAXPACKHANDLES; handle++) // Find free handle
     {
-        return;
+        if (!pakfile_exists[handle])
+            return handle;
     }
-    if(pak_cdheader != NULL)
+
+    printf("no free handles\n"); // since this condition shuts down openbor, we can savely give more info.
+    return -1;                   // No free handles
+}
+
+static int getFreeCacheHandle(void)
+{
+    int handle;
+    for (handle = 0; handle < MAXPACKHANDLES; handle++) // Find free handle
     {
-        free(pak_cdheader);
-        pak_cdheader = NULL;
+        if (!pakcache_exists[handle])
+            return handle;
     }
-    filecache_term();
-    close(pakfd);
-    pakfd           = -1;
-    paksize         = -1;
-    pak_headerstart = -1;
-    pak_headersize  = -1;
-    for(i = 0; i < MAXPACKHANDLES; i++)
+
+    printf("no free handles\n"); // since this condition shuts down openbor, we can savely give more info.
+    return -1;                   // No free handles
+}
+
+static int isValidFileHandle(int handle)
+{
+    if (handle < 0 || handle >= MAXPACKHANDLES)
+        return 0;
+
+    return pakfile_exists[handle];
+}
+
+static int isValidCachedHandle(int handle)
+{
+    if (handle < 0 || handle >= MAXPACKHANDLES)
+        return 0;
+
+    return pakcache_exists[handle];
+}
+
+static int isRawData()
+{
+#if WIN || LINUX
+    DIR *d;
+    if ((d = opendir("data")) == NULL)
+        return 0;
+
+    closedir(d);
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+// returns number of sectors read successfully
+static int getSectors(int fd, void *dest, unsigned int lba, int num)
+{
+#ifdef DC
+    /*
+        int max_num = (pak_size + (CDSECTOR_SIZE - 1)) / CDSECTOR_SIZE;
+
+        if (lba + num > max_num)
+            num = max_num - lba;
+    */
+    if (fd >= 0)
     {
-        pak_vfdexists[i]    = -1;
-        pak_vfdstart[i]     = -1;
-        pak_vfdsize[i]      = -1;
-        pak_vfdpos[i]       = -1;
-        pak_vfdreadahead[i] = -1;
+        lseek(fd, lba * CDSECTOR_SIZE, SEEK_SET);
+        read(fd, dest, num * CDSECTOR_SIZE);
     }
-    pak_initialized = 0;
+    else
+    {
+        gdrom_readsectors(dest, (-fd) + lba, num);
+        while (gdrom_poll())
+            ;
+    }
+#else
+    lseek(fd, lba * CDSECTOR_SIZE, SEEK_SET);
+    read(fd, dest, num * CDSECTOR_SIZE);
+#endif
+
+    return num;
+}
+
+static int createPakHeader(int fd, void **cdheader, void **header, int64_t headerstart, int64_t headersize)
+{
+    // let's cache it on CD sector boundaries
+    int64_t cdheaderstart = headerstart & ~(CDSECTOR_SIZE - 1);
+    int64_t cdheadersize = ((headersize + (headerstart - cdheaderstart)) + (CDSECTOR_SIZE - 1)) & ~(CDSECTOR_SIZE - 1);
+
+    *cdheader = malloc(cdheadersize);
+    if (!*cdheader)
+    {
+        printf("failed to malloc pak header\n");
+        goto error_exit;
+    }
+    if (getSectors(fd, *cdheader, cdheaderstart / CDSECTOR_SIZE, cdheadersize / CDSECTOR_SIZE) != (cdheadersize / CDSECTOR_SIZE))
+    {
+        printf("failed to read pak header\n");
+        goto error_exit;
+    }
+
+    *header = *cdheader + (headerstart & (CDSECTOR_SIZE - 1));
+
+    return 0;
+
+error_exit:
+    if (*cdheader)
+        free(*cdheader);
+    return -1;
+}
+
+static List *createFilenameList(const void *header, int64_t headersize)
+{
+    List *list;
+    uint32_t off;
+    char filename[PACKFILE_PATH_MAX];
+
+    list = malloc(sizeof(List));
+    if (!list)
+        return NULL;
+    List_Init(list);
+
+    off = 0;
+    while (off + 12 < headersize)
+    {
+        strncpy(filename, (const char *)header + off + 12, PACKFILE_PATH_MAX - 1);
+        myfilenametolower(filename);
+        List_InsertAfter(list, (void *)off, filename);
+        off += readlsb32((const unsigned char *)header + off);
+    }
+
+    return list;
+}
+
+static void destroyFilenameList(List *list)
+{
+    if (list)
+    {
+        List_Clear(list);
+        free(list);
+    }
+}
+
+static pakinfop_t *createPakinfop()
+{
+    return calloc(1, sizeof(pakinfop_t));
+}
+
+static void destroyPakinfop(pakinfop_t *infop)
+{
+    pakinfop_t *current, *next;
+
+    current = infop;
+    while (current)
+    {
+        next = current->next;
+        if (current->info.fd)
+            close(current->info.fd);
+        if (current->info.cdheader)
+            free(current->info.cdheader);
+        if (current->info.namelist)
+            destroyFilenameList(current->info.namelist);
+        free(current);
+        current = next;
+    }
 }
 
 /////////////////////////////////////////////////////////////////////////////
 
-int pak_init()
+static int openPackfilePre(const char *pakfilename, int64_t *pakfilesize, int cached)
+{
+    int pakfd;
+
+    // Try to open packfile
+    if ((pakfd = open(pakfilename, O_RDONLY | O_BINARY)) < 0)
+    {
+        LOG2("err open: %s\n", pakfilename);
+        return -1;
+    }
+
+    // Get filesize
+#if DC
+    if (cached && cd_lba)
+    {
+        *pakfilesize = 0;
+        if (findIsoFile(pakfilename, cd_lba, pakfilesize) <= 0)
+        {
+            printf("unable to find pak file on cd\n");
+            close(pakfd);
+            return -1;
+        }
+    }
+    else
+#endif
+    {
+        if ((*pakfilesize = lseek(pakfd, 0, SEEK_END)) < 0)
+        {
+            LOG2("err seek\n");
+            close(pakfd);
+            return -1;
+        }
+    }
+
+    return pakfd;
+}
+
+static pakinfop_t *getPackfileInfo(const char *pakfilename, int cached)
 {
     int i;
-    unsigned char *sectors;
-    unsigned int magic, version;
+    pakinfop_t *head_infop = NULL, *cur_infop = NULL, *next_infop = NULL;
+    pakinfo_t *info = NULL;
+    uint32_t magic, version, multiparts;
+    char multipart_fname[MAX_BUFFER_LEN];
+    unsigned char *sectors = NULL;
+    int pakfd = -1;
+    int64_t paksize, off;
 
-    if(pak_initialized)
+    if ((pakfd = openPackfilePre(pakfilename, &paksize, cached)) < 0)
+        return NULL;
+
+    multiparts = 0;
+    lseek(pakfd, 0, SEEK_SET);
+
+    // Read magic dword ("PACK" identifier)
+    if (read(pakfd, &magic, 4) != 4 || magic != SwapLSB32(PACKMAGIC))
+    {
+        LOG2("err magic\n");
+        goto error_exit;
+    }
+    // Read version from packfile
+    if (read(pakfd, &version, 4) != 4)
+    {
+        LOG2("err version\n");
+        goto error_exit;
+    }
+    if (version == SwapLSB32(PACKVERSION101))
+    {
+        // Read multiparts from packfile
+        if (read(pakfd, &multiparts, 4) != 4)
+        {
+            LOG2("err multiparts\n");
+            goto error_exit;
+        }
+    }
+    else if (version != SwapLSB32(PACKVERSION))
+    {
+        LOG2("unknow version: 0x%8X\n", SwapLSB32(PACKVERSION));
+        goto error_exit;
+    }
+
+    sectors = malloc(CDSECTOR_SIZE * 2);
+    if (!sectors)
+    {
+        LOG2("sector malloc failed\n");
+        goto error_exit;
+    }
+
+    for (i = 0; i < multiparts + 1; i++)
+    {
+        next_infop = createPakinfop();
+        if (!next_infop)
+            goto error_exit;
+
+        if (!cur_infop)
+            cur_infop = head_infop = next_infop;
+        else
+            cur_infop->next = next_infop;
+
+        info = &next_infop->info;
+        info->index = i;
+        info->fd = -1;
+
+        if (i > 0)
+        {
+            snprintf(multipart_fname, 1024, "%s.%03d", pakfilename, i);
+            pakfd = openPackfilePre(multipart_fname, &paksize, cached);
+            if (pakfd < 0)
+            {
+                LOG2("err open: %s\n", multipart_fname);
+                goto error_exit;
+            }
+        }
+
+        info->fd = pakfd;
+        info->filesize = paksize;
+        pakfd = -1; // disable close
+
+        off = paksize - 4;
+        if (getSectors(info->fd, sectors, off / CDSECTOR_SIZE, 2) < 1)
+        {
+            LOG2("failed to read pak header start\n");
+            goto error_exit;
+        }
+
+        info->headerstart = readlsb32(sectors + (off & (CDSECTOR_SIZE - 1)));
+        if (info->headerstart >= info->filesize)
+        {
+            LOG2("invalid pak header start\n");
+            goto error_exit;
+        }
+
+        info->headersize = paksize - info->headerstart - 4;
+        if (info->headersize < 12)
+        {
+            LOG2("invalid pak header size\n");
+            goto error_exit;
+        }
+
+        if (cached)
+        {
+            if (createPakHeader(info->fd, &info->cdheader, &info->header, info->headerstart, info->headersize) < 0)
+                goto error_exit;
+
+            info->namelist = createFilenameList(info->header, info->headersize);
+            if (!info->namelist)
+                goto error_exit;
+        }
+
+        cur_infop = next_infop;
+    }
+
+    free(sectors);
+    return head_infop;
+
+error_exit:
+    if (pakfd >= 0)
+        close(pakfd);
+    if (sectors)
+        free(sectors);
+    if (head_infop)
+        destroyPakinfop(head_infop);
+    return NULL;
+}
+
+static int openPackfile(const char *filename, const char *pakfilename)
+{
+    int handle;
+    int fd;
+    pnamestruct pn;
+    pakinfop_t *head_infop = NULL, *infop = NULL;
+    pakinfo_t *info;
+    int64_t off;
+#ifdef LINUX
+    char *fspath;
+#endif
+
+    handle = getFreeFileHandle();
+    if (handle < 0)
+        return -1;
+
+    filename = tolocalfilename(filename);
+
+    // Separate file present?
+    if ((fd = open(filename, O_RDONLY | O_BINARY)) >= 0)
+    {
+        if ((pakfile_sizes[handle] = lseek(fd, 0, SEEK_END)) < 0)
+        {
+            LOG2("err handles 1\n");
+            close(fd);
+            return -1;
+        }
+        if (lseek(fd, 0, SEEK_SET) < 0)
+        {
+            LOG2("err handles 2\n");
+            close(fd);
+            return -1;
+        }
+
+        pakfile_fds[handle] = fd;
+        return handle;
+    }
+
+#ifdef LINUX
+    // Try a case-insensitive search for a separate file.
+    fspath = casesearch(".", filename);
+    if (fspath != NULL)
+    {
+        if ((fd = open(fspath, O_RDONLY | O_BINARY)) >= 0)
+        {
+            if ((pakfile_sizes[handle] = lseek(fd, 0, SEEK_END)) < 0)
+            {
+                LOG2("err handles 3\n");
+                close(fd);
+                return -1;
+            }
+            if (lseek(fd, 0, SEEK_SET) < 0)
+            {
+                LOG2("err handles 4\n");
+                close(fd);
+                return -1;
+            }
+
+            pakfile_fds[handle] = fd;
+            return handle;
+        }
+    }
+#endif
+
+    head_infop = getPackfileInfo(pakfilename, 0);
+    if (!head_infop)
+    {
+        LOG2("failed to get pak info: %s\n", pakfilename);
+        return -1;
+    }
+
+    infop = head_infop;
+    while (infop)
+    {
+        info = &infop->info;
+
+        // Seek to headerstart
+        if (lseek(info->fd, info->headerstart, SEEK_SET) < 0)
+        {
+            LOG2("err headerstart 1\n");
+            goto error_exit;
+        }
+
+        // Search for filename
+        off = info->headerstart;
+        while (read(info->fd, &pn, sizeof(pn)) > 12)
+        {
+            pn.filesize = SwapLSB32(pn.filesize);
+            pn.filestart = SwapLSB32(pn.filestart);
+            pn.pns_len = SwapLSB32(pn.pns_len);
+
+            if (stricmp(filename, pn.namebuf) == 0)
+            {
+                pakfile_exists[handle] = 1;
+                pakfile_fds[handle] = info->fd;
+                pakfile_sizes[handle] = pn.filesize;
+                pakfile_offs[handle] = 0;
+                lseek(info->fd, pn.filestart, SEEK_SET);
+
+                info->fd = -1; // disable close
+                destroyPakinfop(head_infop);
+                return handle;
+            }
+
+            off += pn.pns_len;
+            if (lseek(info->fd, off, SEEK_SET) < 0)
+            {
+                LOG2("err seek handle\n");
+                goto error_exit;
+            }
+        }
+
+        infop = infop->next;
+    }
+
+error_exit:
+    // Filename not found
+    LOG2("err filename not found: %s\n", filename);
+    if (head_infop)
+        destroyPakinfop(head_infop);
+    return -1;
+}
+
+static int closePackfile(int handle)
+{
+    LOG2("closePackfile called: h: %d\n", handle);
+
+    if (!isValidFileHandle(handle))
+        return -1;
+
+    pakfile_exists[handle] = 0;
+    close(pakfile_fds[handle]);
+    pakfile_fds[handle] = -1;
+
+    return 0;
+}
+
+static int seekPackfile(int handle, long long offset, int whence)
+{
+    long long desiredoffs;
+
+    if (!isValidFileHandle(handle))
+        return -1;
+
+    switch (whence)
+    {
+    case SEEK_SET:
+        desiredoffs = offset;
+        break;
+    case SEEK_CUR:
+        desiredoffs = pakfile_offs[handle] + offset;
+        break;
+    case SEEK_END:
+        desiredoffs = pakfile_sizes[handle] + offset;
+        break;
+    default:
+        return -1;
+    }
+
+    if (desiredoffs > pakfile_sizes[handle])
+        desiredoffs = pakfile_sizes[handle];
+    if (desiredoffs < 0)
+        desiredoffs = 0;
+
+    desiredoffs -= pakfile_offs[handle];
+    if ((lseek(pakfile_fds[handle], desiredoffs, SEEK_CUR)) < 0)
+        return -1;
+
+    pakfile_offs[handle] += desiredoffs;
+    return pakfile_offs[handle];
+}
+
+static int readPackfile(int handle, void *buf, int len)
+{
+    if (!isValidFileHandle(handle))
+        return -1;
+
+    if (len < 0)
+        return -1;
+    if (len == 0)
+        return 0;
+    if (len + pakfile_offs[handle] > pakfile_sizes[handle])
+        len = pakfile_sizes[handle] - pakfile_offs[handle];
+
+    if ((len = read(pakfile_fds[handle], buf, len)) < 0)
+        return -1;
+
+    pakfile_offs[handle] += len;
+    return len;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+
+static int openPackfileCached(const char *filename, const char *pakfilename)
+{
+    uint32_t off;
+    int handle;
+    char target[PACKFILE_PATH_MAX];
+    Node *node;
+    pakinfop_t *infop;
+
+    if (pakfilename != packfile)
+    {
+        if (myfilenamecmp(pakfilename, strlen(pakfilename), packfile, strlen(packfile)) != 0)
+        {
+            printf("tried to open from unknown pack file (%s)\n", pakfilename);
+            return -1;
+        }
+    }
+
+    if (!pakcache_pakinfop)
+    {
+        printf("packfile info is null\n");
+        return -1;
+    }
+
+    handle = getFreeCacheHandle();
+    if (handle < 0)
+        return -1;
+
+    strncpy(target, filename, PACKFILE_PATH_MAX - 1);
+    myfilenametolower(target);
+
+    infop = pakcache_pakinfop;
+    while (infop)
+    {
+        node = List_GetNodeByName(infop->info.namelist, target);
+        if (node)
+        {
+            off = (uint32_t)node->value;
+
+            pakcache_exists[handle] = 1;
+            pakcache_fds[handle] = infop->info.fd;
+            pakcache_fhadles[handle] = infop->info.index;
+            pakcache_starts[handle] = readlsb32(infop->info.header + off + 4);
+            pakcache_sizes[handle] = readlsb32(infop->info.header + off + 8);
+            pakcache_read_offs[handle] = 0;
+            pakcache_read_sizes[handle] = 0;
+
+            return handle;
+        }
+
+        infop = infop->next;
+    }
+
+    // Filename not found
+    LOG2("err filename not found: %s\n", filename);
+    return -1;
+}
+
+static int closePackfileCached(int handle)
+{
+    if (!isValidCachedHandle(handle))
+        return -1;
+
+    pakcache_exists[handle] = 0;
+    return 0;
+}
+
+static int seekPackfileCached(int handle, long long offset, int whence)
+{
+    if (!isValidCachedHandle(handle))
+        return -1;
+
+    switch (whence)
+    {
+    case SEEK_SET:
+        pakcache_read_offs[handle] = offset;
+        break;
+    case SEEK_CUR:
+        pakcache_read_offs[handle] += offset;
+        break;
+    case SEEK_END:
+        pakcache_read_offs[handle] = pakcache_sizes[handle] + offset;
+        break;
+    default:
+        return -1;
+    }
+
+    if (pakcache_read_offs[handle] > pakcache_sizes[handle])
+        pakcache_read_offs[handle] = pakcache_sizes[handle];
+    if (pakcache_read_offs[handle] < 0)
+        pakcache_read_offs[handle] = 0;
+
+    return pakcache_read_offs[handle];
+}
+
+static int readPackfileCached(int handle, void *buf, int len)
+{
+    int res = 0;
+    int rlen;
+    unsigned int off;
+    char *dest;
+
+    if (!isValidCachedHandle(handle))
+        return -1;
+
+    if (len < 0)
+        return -1;
+    if (len == 0)
+        return 0;
+    if ((len + pakcache_read_offs[handle]) > pakcache_sizes[handle])
+        len = pakcache_sizes[handle] - pakcache_read_offs[handle];
+
+    off = pakcache_starts[handle] + pakcache_read_offs[handle];
+    dest = (char *)buf;
+
+    lseek(pakcache_fds[handle], off, SEEK_SET);
+
+    while (res < len)
+    {
+#ifdef USEFILECACHE
+        unsigned int read_block = off / CACHEBLOCKSIZE;
+        unsigned int read_off = off % CACHEBLOCKSIZE;
+        rlen = CACHEBLOCKSIZE - read_off;
+        if (rlen > (len - res))
+            rlen = (len - res);
+
+        rlen = filecache_read_block(pakcache_fhadles[handle], dest, read_block, read_off, rlen);
+#else
+        rlen = 128 * 1024;
+        if (rlen > (len - res))
+            rlen = (len - res);
+
+        rlen = read(pakcache_fds[handle], dest, rlen);
+#endif
+        if (rlen <= 0)
+            break;
+
+        res += rlen;
+        dest += rlen;
+        off += rlen;
+    }
+
+    pakcache_read_offs[handle] += res;
+    return res;
+}
+
+/////////////////////////////////////////////////////////////////////////////
+
+int pak_is_supported(const char *filename)
+{
+    if (stricmp(filename, "menu.pak") == 0)
+        return 0;
+
+    const char *p = strrchr(filename, '.');
+    if (p++ && stricmp(p, "pak") == 0)
+        return 1;
+
+    return 0;
+}
+
+void pak_set_mode(int mode)
+{
+    if (!mode)
+    {
+#ifdef DC
+        fs_chdir("/cd");
+#endif
+        pOpenPackfile = openPackfile;
+        pReadPackfile = readPackfile;
+        pSeekPackfile = seekPackfile;
+        pClosePackfile = closePackfile;
+    }
+    else
+    {
+        pOpenPackfile = openPackfileCached;
+        pReadPackfile = readPackfileCached;
+        pSeekPackfile = seekPackfileCached;
+        pClosePackfile = closePackfileCached;
+    }
+}
+
+int pak_init()
+{
+    pakinfop_t *infop;
+    unsigned int paknum;
+
+    if (pak_initialized)
     {
         printf("pak_init already initialized!");
         return 0;
     }
 
-#if WIN || LINUX
-    if(isRawData())
+    if (isRawData())
     {
         pak_initialized = 1;
+        pak_set_mode(0);
         return 0;
+    }
+
+    pakcache_pakinfop = getPackfileInfo(packfile, 1);
+    if (!pakcache_pakinfop)
+    {
+        printf("failed to get pak info: %s\n", packfile);
+        return 0;
+    }
+
+    paknum = 0;
+    infop = pakcache_pakinfop;
+    while (infop)
+    {
+        ++paknum;
+        infop = infop->next;
+    }
+
+#ifdef USEFILECACHE
+    filecache_init(paknum, MAXPACKHANDLES, MAXCACHEBLOCKS, CACHEBLOCKSIZE);
+
+    infop = pakcache_pakinfop;
+    while (infop)
+    {
+        filecache_set_handle(infop->info.index, infop->info.fd, infop->info.filesize);
+        infop = infop->next;
     }
 #endif
 
-    pOpenPackfile = openPackfileCached;
-    pReadPackfile = readPackfileCached;
-    pSeekPackfile = seekPackfileCached;
-    pClosePackfile = closePackfileCached;
-
-#if DC
-    if(cd_lba)
-    {
-        paksize = 0;
-        pakfd = find_iso_file(packfile, cd_lba, &paksize);
-        if(pakfd <= 0)
-        {
-            printf("unable to find pak file on cd\n");
-            return 0;
-        }
-        pakfd = -pakfd;
-    }
-    else
-    {
-#endif
-
-        pakfd = open(packfile, O_RDONLY | O_BINARY);
-
-        if(pakfd < 0)
-        {
-            printf("error opening %s (%d) - could not get a valid device descriptor.\n%s\n", packfile, pakfd, strerror(errno));
-            return 0;
-        }
-
-        if((paksize = lseek(pakfd, 0, SEEK_END)) < 0)
-        {
-            printf("error size %s (%lld) - could not get the pak size.\n%s\n", packfile, paksize, strerror(errno));
-            close(pakfd);
-            return 0;
-        }
-
-#ifdef DC
-    }
-#endif
-
-    // Is it a valid Packfile
-    close(pakfd);
-    pakfd = open(packfile, O_RDONLY | O_BINARY);
-
-    // Read magic dword ("PACK")
-    if(read(pakfd, &magic, 4) != 4 || magic != SwapLSB32(PACKMAGIC))
-    {
-        close(pakfd);
-        return -1;
-    }
-    // Read version from packfile
-    if(read(pakfd, &version, 4) != 4 || version != SwapLSB32(PACKVERSION))
-    {
-        close(pakfd);
-        return -1;
-    }
-
-    sectors = malloc(4096);
-    if(!sectors)
-    {
-        printf("sector malloc failed\n");
-        return 0;
-    }
-    {
-        unsigned int getptrfrom = paksize - 4;
-        if(pak_getsectors(sectors, getptrfrom >> 11, 2) < 1)
-        {
-            printf("unable to read pak header pointer\n");
-            return 0;
-        }
-        pak_headerstart = readlsb32(sectors + (getptrfrom & 0x7FF));
-    }
-    free(sectors);
-    if(pak_headerstart >= paksize || pak_headerstart < 0)
-    {
-        printf("invalid pak header pointer\n");
-        return 0;
-    }
-    pak_headersize = paksize - pak_headerstart;
-    {
-        // let's cache it on CD sector boundaries
-        unsigned int pak_cdheaderstart = pak_headerstart & (~0x7FF);
-        unsigned int pak_cdheadersize = ((paksize - pak_cdheaderstart) + 0x7FF) & (~0x7FF);
-        if(pak_cdheadersize > 524288)
-        {
-            // Original value was 262144, which has been doubled.
-            // I can not find a reason why it was orginally set to
-            // this size.  Hence, I have doubled it.  This could
-            // pose a problem on optical media, but that is yet to be
-            // determined.
-            printf("Warning: pak header is too large: %d / 524288\n", pak_cdheadersize);
-            //return 0;
-        }
-        pak_cdheader = malloc(pak_cdheadersize);
-        if(!pak_cdheader)
-        {
-            printf("pak_cdheader malloc failed\n");
-            return 0;
-        }
-        if(pak_getsectors(pak_cdheader, pak_cdheaderstart >> 11, pak_cdheadersize >> 11) != (pak_cdheadersize >> 11))
-        {
-            printf("unable to read pak header\n");
-            return 0;
-        }
-        // ok, header is now cached
-        pak_header = pak_cdheader + (pak_headerstart & 0x7FF);
-    }
-    // header does not include the last 4-byte stuff
-    if(pak_headersize >= 4)
-    {
-        pak_headersize -= 4;
-        // add a trailing null o/~
-        pak_header[pak_headersize] = 0;
-    }
-    //printf("pak cached header (%d bytes)\n", pak_headersize);
-    // initialize vfd table
-    for(i = 0; i < MAXPACKHANDLES; i++)
-    {
-        pak_vfdexists[i] = 0;
-    }
-    // finally, initialize the filecache
-    filecache_init(pakfd, (paksize + 0x7FF) / 0x800, CACHEBLOCKSIZE, CACHEBLOCKS, MAXPACKHANDLES);
+    pak_set_mode(1);
     pak_initialized = 1;
-    return (CACHEBLOCKSIZE * CACHEBLOCKS + 64);
+    return 1;
 }
 
-/////////////////////////////////////////////////////////////////////////////
-
-int packfileeof(int handle)
+void pak_term()
 {
-    if(!pak_isvalidhandle(handle))
+    int i;
+
+    if (!pak_initialized)
+        return;
+
+#ifdef USEFILECACHE
+    filecache_term();
+#endif
+
+    if (pakcache_pakinfop)
     {
+        destroyPakinfop(pakcache_pakinfop);
+        pakcache_pakinfop = NULL;
+    }
+
+    for (i = 0; i < MAXPACKHANDLES; i++)
+    {
+        pakfile_exists[i] = 0;
+        pakcache_exists[i] = 0;
+    }
+
+    pak_initialized = 0;
+}
+
+int pak_open(const char *filename, const char *pakfilename)
+{
+    LOG2("pak_open called: f: %s, p: %s, dest: %s\n", filename, pakfilename,
+         pOpenPackfile == openPackfileCached ? "openPackCached"
+                                             : (pOpenPackfile == openPackfile ? "openPackFile"
+                                                                              : "unknown destination"));
+
+    return pOpenPackfile(filename, pakfilename);
+}
+
+int pak_close(int handle)
+{
+    LOG2("pak_close called: h: %s, dest: %s\n", handle,
+         pClosePackfile == closePackfileCached ? "closePackCached"
+                                               : (pOpenPackfile == closePackfile ? "closePackFile"
+                                                                                 : "unknown destination"));
+
+    return pClosePackfile(handle);
+}
+
+int pak_seek(int handle, long long offset, int whence)
+{
+    return pSeekPackfile(handle, offset, whence);
+}
+
+int pak_read(int handle, void *buf, int len)
+{
+    return pReadPackfile(handle, buf, len);
+}
+
+int pak_eof(int handle)
+{
+    if (!isValidCachedHandle(handle))
         return -1;
-    }
-    return (pak_vfdpos[handle] >= pak_vfdsize[handle]);
+
+    return (pakcache_read_offs[handle] >= pakcache_sizes[handle]);
 }
 
 /////////////////////////////////////////////////////////////////////////////
 
-int packfile_supported(const char *filename)
-{
-    if(stricmp(filename, "menu.pak") != 0)
-    {
-        if (stristr(filename, ".pak"))
-        {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-/////////////////////////////////////////////////////////////////////////////
-
-void packfile_get_titlename(char In[MAX_FILENAME_LEN], char Out[MAX_FILENAME_LEN])
-{
-    int i, x = 0, y = 0;
-    for(i = 0; i < (int)strlen(In); i++)
-    {
-        if((In[i] == '/') || (In[i] == '\\'))
-        {
-            x = i;
-        }
-    }
-    for(i = 0; i < (int)strlen(In); i++)
-    {
-        if(i > x)
-        {
-            Out[y] = In[i];
-            y++;
-        }
-    }
-}
-
-void packfile_music_read(fileliststruct *filelist, int dListTotal)
+void pak_music_read(fileliststruct *filelist, int dListTotal)
 {
     pnamestruct pn;
     int fd;
-    int len, i;
-    unsigned int off;
-    unsigned int magic, version;
+    int i;
+    uint32_t off;
+    uint32_t magic, version;
     char *p = NULL;
-    for(i = 0; i < dListTotal; i++)
+
+    for (i = 0; i < dListTotal; i++)
     {
         getBasePath(packfile, filelist[i].filename, 1);
-        if(stristr(packfile, ".pak"))
+
+        if (stristr(packfile, ".pak"))
         {
             memset(filelist[i].bgmTracks, 0, MAX_TRACKS * sizeof(unsigned int));
             filelist[i].nTracks = 0;
+
             fd = open(packfile, O_RDONLY | O_BINARY);
-            if(fd < 0)
-            {
+            if (fd < 0)
                 continue;
-            }
-            if(read(fd, &magic, 4) != 4 || magic != SwapLSB32(PACKMAGIC))
-            {
+
+            if (read(fd, &magic, 4) != 4 || magic != SwapLSB32(PACKMAGIC))
                 goto closepak;
-            }
-            if(read(fd, &version, 4) != 4 || version != SwapLSB32(PACKVERSION))
-            {
+
+            if (read(fd, &version, 4) != 4 || (version != SwapLSB32(PACKVERSION) && (version != SwapLSB32(PACKVERSION101))))
                 goto closepak;
-            }
-            if(lseek(fd, -4, SEEK_END) < 0)
-            {
+
+            if (lseek(fd, -4, SEEK_END) < 0)
                 goto closepak;
-            }
-            if(read(fd, &off, 4) != 4)
-            {
+
+            if (read(fd, &off, 4) != 4)
                 goto closepak;
-            }
-            if(lseek(fd, off, SEEK_SET) < 0)
-            {
+
+            if (lseek(fd, off, SEEK_SET) < 0)
                 goto closepak;
-            }
-            while((len = read(fd, &pn, sizeof(pn))) > 12)
+
+            while (read(fd, &pn, sizeof(pn)) > 12)
             {
                 p = strrchr(pn.namebuf, '.');
-                if((p && (!stricmp(p, ".bor") || !stricmp(p, ".ogg"))) || (stristr(pn.namebuf, "music")))
+                if ((p && (!stricmp(p, ".bor") || !stricmp(p, ".ogg"))) || (stristr(pn.namebuf, "music")))
                 {
-                    if(!stristr(pn.namebuf, ".bor") && !stristr(pn.namebuf, ".ogg"))
+                    if (!stristr(pn.namebuf, ".bor") && !stristr(pn.namebuf, ".ogg"))
+                        goto nextpn;
+
+                    if (filelist[i].nTracks < MAX_TRACKS)
                     {
-                        goto nextpak;
-                    }
-                    if(filelist[i].nTracks < MAX_TRACKS)
-                    {
-                        packfile_get_titlename(pn.namebuf, filelist[i].bgmFileName[filelist[i].nTracks]);
+                        gettitlename(pn.namebuf, filelist[i].bgmFileName[filelist[i].nTracks]);
                         filelist[i].bgmTracks[filelist[i].nTracks] = off;
                         filelist[i].nTracks++;
                     }
                 }
-nextpak:
+
+            nextpn:
                 off += pn.pns_len;
-                if(lseek(fd, off, SEEK_SET) < 0)
-                {
+                if (lseek(fd, off, SEEK_SET) < 0)
                     goto closepak;
-                }
             }
-closepak:
+
+        closepak:
             close(fd);
         }
     }
 }
 
-/////////////////////////////////////////////////////////////////////////////
-
-int packfile_music_play(fileliststruct *filelist, int bgmLoop, int curPos, int scrPos)
+int pak_music_play(fileliststruct *filelist, int bgmLoop, int curPos, int scrPos)
 {
     pnamestruct pn;
     int fd;
     int len;
     unsigned int off;
+
     getBasePath(packfile, filelist[curPos + scrPos].filename, 1);
+
     fd = open(packfile, O_RDONLY | O_BINARY);
-    if(fd < 0)
-    {
+    if (fd < 0)
         return 0;
-    }
+
     if (stristr(packfile, ".pak"))
     {
         off = filelist[curPos + scrPos].bgmTracks[filelist[curPos + scrPos].bgmTrack];
-        if(lseek(fd, off, SEEK_SET) < 0)
+        if (lseek(fd, off, SEEK_SET) < 0)
         {
             close(fd);
             return 0;
         }
-        if((len = read(fd, &pn, sizeof(pn))) > 12)
+        if ((len = read(fd, &pn, sizeof(pn))) > 12)
         {
-            close(fd);
             sound_open_music(pn.namebuf, packfile, savedata.musicvol, bgmLoop, 0);
         }
     }
+
+    close(fd);
     return 1;
 }
 
 #endif
-
-
-
