@@ -539,8 +539,7 @@ static void drawMenu()
 			{
 				shift = 2;
 				colors = RED;
-				// Image = filelist[list+dListScrollPosition].preview;
-				Image = getPreview(filelist[list+dListScrollPosition].filename);
+				Image = filelist[list+dListScrollPosition].preview;
 			}
 			printText((isWide ? 30 : 7) + shift, (isWide ? 33 : 22)+(11*list) , colors, 0, 0, "%s", listing);
 		}
@@ -569,10 +568,7 @@ static void drawMenu()
 #endif
 
 	if(Image)
-	{
 		putscreen(vscreen, Image, isWide ? 286 : 155, isWide ? 32:21, NULL);
-		freescreen(&Image);
-	}
 	else
 		printText((isWide ? 288 : 157), (isWide ? 141 : 130), RED, 0, 0, "No Preview Available!");
 
@@ -735,7 +731,7 @@ void Menu()
 	{
 		sortList();
 		getAllLogs();
-		// getAllPreviews();
+		getAllPreviews();
 		pak_music_read(filelist, dListTotal);
 		initMenu(1);
 		drawMenu();
@@ -787,7 +783,7 @@ void Menu()
             blit_video_menu(vscreen);
 		}
 		freeAllLogs();
-		// freeAllPreviews();
+		freeAllPreviews();
 		termMenu();
 		if(ctrl == 2)
 		{

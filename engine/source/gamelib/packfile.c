@@ -98,9 +98,9 @@ typedef struct pakinfop
 //
 // Requirements for Compressed Packfiles.
 //
-#define PACKMAGIC 0x4B434150
-#define PACKVERSION 0x00000000
-#define PACKVERSION101 0x00010100
+#define PACKMAGIC 0x4B434150u
+#define PACKVERSION 0x00000000u
+#define PACKVERSION101 0x00010100u
 
 #define MAXPACKHANDLES 8
 
@@ -209,31 +209,45 @@ static int myfilenamecmp(const char *a, size_t asize, const char *b, size_t bsiz
     return -2; // should never be reached
 }
 
-static char *tolocalfilename(const char *sz)
+// Convert slashes (UNIX) to backslashes (DOS).
+// Return a pointer to buffer with filename converted to DOS format.
+static char *slashback(const char *sz)
 {
+    int i = 0;
     static char new[PACKFILE_PATH_MAX];
-    int i;
-
-    i = 0;
-    if (sz)
+    while(sz[i] && i < PACKFILE_PATH_MAX - 1)
     {
-        for (; sz[i] && i < PACKFILE_PATH_MAX - 1; i++)
+        new[i] = sz[i];
+        if(new[i] == '/')
         {
-#ifdef WIN
-            if (sz[i] == '\\')
-                new[i] = '/';
-#else
-            if (sz[i] == '/')
-                new[i] = '\\';
-#endif
-            else
-                new[i] = sz[i];
+            new[i] = '\\';
         }
+        ++i;
     }
     new[i] = 0;
-
     return new;
 }
+
+#ifndef WIN
+// Convert backslashes (DOS) to forward slashes (everything else).
+// Return a pointer to buffer with filename using forward slash as separator.
+static char *slashfwd(const char *sz)
+{
+    int i = 0;
+    static char new[PACKFILE_PATH_MAX];
+    while(sz[i] && i < PACKFILE_PATH_MAX - 1)
+    {
+        new[i] = sz[i];
+        if(new[i] == '\\')
+        {
+            new[i] = '/';
+        }
+        ++i;
+    }
+    new[i] = 0;
+    return new;
+}
+#endif
 
 static void gettitlename(char src[MAX_FILENAME_LEN], char dst[MAX_FILENAME_LEN])
 {
@@ -599,7 +613,7 @@ static pakinfop_t *getPackfileInfo(const char *pakfilename, int cached)
     pakinfop_t *head_infop = NULL, *cur_infop = NULL, *next_infop = NULL;
     pakinfo_t *info = NULL;
     uint32_t magic, version, multiparts;
-    char multipart_fname[MAX_BUFFER_LEN];
+    char multipart_fname[1024];
     unsigned char *sectors = NULL;
     int pakfd = -1;
     int64_t paksize, off;
@@ -630,6 +644,8 @@ static pakinfop_t *getPackfileInfo(const char *pakfilename, int cached)
             LOG2("err multiparts\n");
             goto error_exit;
         }
+        multiparts = SwapLSB32(multiparts);
+        multiparts = 1;
     }
     else if (version != SwapLSB32(PACKVERSION))
     {
@@ -737,7 +753,13 @@ static int openPackfile(const char *filename, const char *pakfilename)
     if (handle < 0)
         return -1;
 
-    filename = tolocalfilename(filename);
+#ifdef WIN
+    // Convert slashes to backslashes
+    filename = slashback(filename);
+#else
+    // Convert backslashes to slashes
+    filename = slashfwd(filename);
+#endif
 
     // Separate file present?
     if ((fd = open(filename, O_RDONLY | O_BINARY)) >= 0)
@@ -783,6 +805,11 @@ static int openPackfile(const char *filename, const char *pakfilename)
             return handle;
         }
     }
+#endif
+
+#ifndef WIN
+    // Convert slashes to backslashes
+    filename = slashback(filename);
 #endif
 
     head_infop = getPackfileInfo(pakfilename, 0);

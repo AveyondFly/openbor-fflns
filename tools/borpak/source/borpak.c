@@ -82,9 +82,9 @@ v1.1
     if (fwrite(X, Y, 1, Z) != 1) \
         write_err();
 
-#define PACKMAGIC 0x4B434150
-#define PACKVERSION 0x00000000
-#define PACKVERSION101 0x00010100
+#define PACKMAGIC 0x4B434150u
+#define PACKVERSION 0x00000000u
+#define PACKVERSION101 0x00010100u
 
 int write_header(FILE *fd);
 int write_multiparts(FILE *fd, uint32_t n);
