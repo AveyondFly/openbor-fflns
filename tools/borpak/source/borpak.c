@@ -114,7 +114,7 @@ typedef struct pnp_t
     struct pnp_t *prev;
 } pnp_t;
 
-#define MAX_PAK_SIZE (1llu << 32)
+#define MAX_PAK_SIZE ((1llu << 32) - 1)
 static pnp_t *pak_pnp = NULL;
 static FILE *pak_fd = NULL;
 static int64_t pak_size = 0;
