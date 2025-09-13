@@ -455,9 +455,8 @@ static int ControlBGM()
 
 static void initMenu(int type)
 {
-
+	isWide = (float)nativeWidth/(float)nativeHeight > 4.0f/3.0f;
 #if defined ANDROID || defined RASPBERRY
-	isWide = (float)nativeHeight/(float)nativeWidth < 3.0f/4.0f;
 	isFull = 1;
 	bpp = 32;
 	savedata.hwscale = 0.0f;
@@ -508,9 +507,7 @@ static void termMenu()
 
 static void blit_video_menu(s_screen* vscreen)
 {
-    video_stretch(1); // set to fullscreen
     video_copy_screen(vscreen);
-    video_stretch(savedata.stretch); // reset to saved value
 }
 
 static void drawMenu()

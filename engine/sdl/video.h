@@ -33,5 +33,8 @@ int video_setup_yuv_overlay(const yuv_video_mode*);
 int video_prepare_yuv_frame(yuv_frame*);
 int video_display_yuv_frame(void);
 
+void video_poll_events(SDL_Event *ev);
+void video_process_events();
+
 #endif
 

@@ -26,6 +26,8 @@ int video_gl_setup_yuv_overlay(const yuv_video_mode*);
 int video_gl_prepare_yuv_frame(yuv_frame*);
 int video_gl_display_yuv_frame(void);
 
+void video_gl_process_resize();
+
 #else
 
 // define dummy macros for OpenGL video functions if OpenGL is not supported
@@ -36,6 +38,7 @@ int video_gl_display_yuv_frame(void);
 #define video_gl_setup_yuv_overlay(X)           0
 #define video_gl_prepare_yuv_frame(X)           0
 #define video_gl_display_yuv_frame()            0
+#define video_gl_process_resize()               0
 
 #endif
 #endif
